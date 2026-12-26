@@ -9,7 +9,9 @@ Transmission downloads torrents, slskd downloads from Soulseek, and
 `Arrk.DownloadManagement` owns the rules, events and unified `/downloads` page.
 
 - Transmission is core infrastructure for TV, movie and music torrents. It implements
-  `ITorrentDownloader`.
+  `ITorrentDownloader` and, because it can order downloads, also `ITorrentPrioritizer` (queue
+  positions, per-torrent bandwidth priority, per-file priorities inside a torrent). TV uses that
+  seam for episode download order; see [`tv.md`](tv.md).
 - slskd is used by music for track and album grabs. It has its own REST client and transfer list.
 - DownloadManagement has no container and no `Service`. It applies rules to whatever the torrent
   client reports. Soulseek transfers appear on the page but are not part of the torrent event or
@@ -124,6 +126,7 @@ download.
 | Arr import | TV `MediaImportMonitor` | `downloads.imported` notification |
 | Completed download the arr will not re-import | TV `DownloadImportRecoveryService` | Runs the arr's manual import so a re-grab still lands in the library |
 | Music import | `MusicDownloadImportJob` | Library placement and `media.music.*` events |
+| TV queue/episode state | TV `EpisodeOrderJob` | Reorders queue slots, bandwidth and pack file priorities via `ITorrentPrioritizer` |
 
 TV routing uses the first Transmission label: `tv` → Sonarr, `movies` → Radarr, anything else →
 both. Music torrents use the `music` label.

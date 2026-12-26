@@ -236,6 +236,107 @@ public class TransmissionContainerIntegrationTests
         }
     }
 
+    [Test]
+    public async Task FilePriorities_RoundTripThroughRpc()
+    {
+        // The season-pack half of episode ordering: per-file priorities must stick and be readable
+        // back, so the earliest episode's file can be pulled to the front of a pack download.
+        TransmissionFixture? fixture = await GetFixtureAsync();
+        if (fixture is null) return;
+
+        using TransmissionClient client = fixture.CreateClient();
+
+        try
+        {
+            await client.AddTorrent(
+                MultiFileTorrent("episode-pack", "Show.S01E01.mkv", "Show.S01E02.mkv", "Show.S01E03.mkv"),
+                "/downloads");
+            await Task.Delay(1500);
+            TransmissionTorrent added = (await client.GetTorrents(["id", "hashString", "name"]))
+                .First(t => t.Name == "episode-pack");
+
+            List<TransmissionFileEntry> before = await client.GetTorrentFiles(added.HashString);
+            await Assert.That(before.Count).IsEqualTo(3);
+            await Assert.That(before.All(f => f.Priority == 0)).IsTrue();
+
+            await client.SetTorrentFilePriorities(added.HashString, high: [0], low: [2]);
+            await Task.Delay(1200);
+
+            List<TransmissionFileEntry> after = await client.GetTorrentFiles(added.HashString);
+            await Assert.That(after[0].Priority).IsEqualTo(1);
+            await Assert.That(after[1].Priority).IsEqualTo(0);
+            await Assert.That(after[2].Priority).IsEqualTo(-1);
+        }
+        finally
+        {
+            await RemoveAllAsync(client);
+        }
+    }
+
+    [Test]
+    public async Task QueuePosition_ByHash_ReordersTorrents()
+    {
+        // The single-episode half of episode ordering: a torrent can be moved to a queue slot by hash.
+        TransmissionFixture? fixture = await GetFixtureAsync();
+        if (fixture is null) return;
+
+        using TransmissionClient client = fixture.CreateClient();
+
+        try
+        {
+            await client.AddTorrent(MinimalTorrentFile("queue-a"), "/downloads");
+            await Task.Delay(1500);
+            await client.AddTorrent(MinimalTorrentFile("queue-b"), "/downloads");
+            await Task.Delay(1500);
+            await client.AddTorrent(MinimalTorrentFile("queue-c"), "/downloads");
+            await Task.Delay(1500);
+
+            List<TransmissionTorrent> torrents = await client.GetTorrents(["id", "hashString", "name", "queuePosition"]);
+            string hashC = torrents.First(t => t.Name == "queue-c").HashString;
+            int positionA = (int)torrents.First(t => t.Name == "queue-a").QueuePosition;
+
+            await client.SetTorrentQueuePosition(hashC, 0);
+            await Task.Delay(1200);
+
+            // Transmission moves the torrent to the slot and shifts the ones it passes.
+            List<TransmissionTorrent> moved = await client.GetTorrents(["id", "hashString", "name", "queuePosition"]);
+            await Assert.That(moved.First(t => t.Name == "queue-c").QueuePosition).IsEqualTo(0);
+            await Assert.That(moved.First(t => t.Name == "queue-a").QueuePosition).IsEqualTo(positionA + 1);
+        }
+        finally
+        {
+            await RemoveAllAsync(client);
+        }
+    }
+
+    [Test]
+    public async Task BandwidthPriority_ByHash_RoundTrips()
+    {
+        TransmissionFixture? fixture = await GetFixtureAsync();
+        if (fixture is null) return;
+
+        using TransmissionClient client = fixture.CreateClient();
+
+        try
+        {
+            await client.AddTorrent(MinimalTorrentFile("bandwidth-priority"), "/downloads");
+            await Task.Delay(1500);
+            TransmissionTorrent added = (await client.GetTorrents(["id", "hashString"])).First();
+
+            // 1 is the only "high" value Transmission accepts (tr_priority_t: -1/0/1).
+            await client.SetTorrentBandwidthPriority(added.HashString, 1);
+            await Task.Delay(1200);
+
+            TransmissionTorrent updated = (await client.GetTorrents(["id", "hashString", "bandwidthPriority"]))
+                .First(t => t.HashString == added.HashString);
+            await Assert.That(updated.BandwidthPriority).IsEqualTo(1);
+        }
+        finally
+        {
+            await RemoveAllAsync(client);
+        }
+    }
+
     static async Task RemoveAllAsync(TransmissionClient client)
     {
         try
@@ -263,6 +364,38 @@ public class TransmissionContainerIntegrationTests
                 ["piece length"] = 16384,
                 ["pieces"] = pieceHash,
                 ["length"] = pieceData.Length
+            }
+        };
+        return BencodeEncode(dict);
+    }
+
+    /// <summary>
+    /// A multi-file torrent (a stand-in for a season pack). One piece covers every file; nothing is
+    /// downloadable (the tracker is fake), so the hash only has to be structurally valid.
+    /// </summary>
+    static byte[] MultiFileTorrent(string name, params string[] filePaths)
+    {
+        byte[] pieceData = System.Text.Encoding.ASCII.GetBytes(new string('A', 16384));
+        byte[] pieceHash = System.Security.Cryptography.SHA1.HashData(pieceData);
+
+        List<object> files =
+        [
+            .. filePaths.Select(path => new Dictionary<string, object>
+            {
+                ["length"] = 1024,
+                ["path"] = path.Split('/')
+            })
+        ];
+
+        Dictionary<string, object> dict = new()
+        {
+            ["announce"] = "http://example.com/announce",
+            ["info"] = new Dictionary<string, object>
+            {
+                ["name"] = name,
+                ["piece length"] = 16384,
+                ["pieces"] = pieceHash,
+                ["files"] = files
             }
         };
         return BencodeEncode(dict);
@@ -300,6 +433,12 @@ public class TransmissionContainerIntegrationTests
             case byte[] bytes:
                 writer.Write(System.Text.Encoding.ASCII.GetBytes($"{bytes.Length}:"));
                 writer.Write(bytes);
+                break;
+            case IEnumerable<object> sequence:
+                writer.Write((byte)'l');
+                foreach (object item in sequence)
+                    BencodeWrite(writer, item);
+                writer.Write((byte)'e');
                 break;
         }
     }

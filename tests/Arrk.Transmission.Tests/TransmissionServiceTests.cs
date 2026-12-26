@@ -80,6 +80,102 @@ public class TransmissionServiceTests
         await Assert.That(torrents[0].State).IsEqualTo(TorrentState.Error);
     }
 
+    // Episode ordering (ITorrentPrioritizer)
+
+    [Test]
+    public async Task GetTorrents_MapsQueuePositionAndBandwidthPriority()
+    {
+        // Transmission reports bandwidth priority on the -1/0/1 scale (tr_priority_t).
+        FakeTransmissionClient client = new()
+        {
+            Torrents =
+            [
+                new TransmissionTorrent { Id = 1, HashString = "h1", Status = TransmissionStatus.Downloading, QueuePosition = 4, BandwidthPriority = -1 },
+                new TransmissionTorrent { Id = 2, HashString = "h2", Status = TransmissionStatus.Downloading, QueuePosition = 5, BandwidthPriority = 1 },
+                new TransmissionTorrent { Id = 3, HashString = "h3", Status = TransmissionStatus.Downloading, QueuePosition = 6, BandwidthPriority = 0 }
+            ]
+        };
+        TransmissionService service = CreateService(client);
+
+        List<TorrentItem> torrents = await service.GetTorrents();
+
+        await Assert.That(torrents[0].QueuePosition).IsEqualTo(4);
+        await Assert.That(torrents[0].BandwidthPriority).IsEqualTo(TorrentPriority.Low);
+        await Assert.That(torrents[1].BandwidthPriority).IsEqualTo(TorrentPriority.High);
+        await Assert.That(torrents[2].BandwidthPriority).IsEqualTo(TorrentPriority.Normal);
+    }
+
+    [Test]
+    public async Task GetTorrentFilesAsync_MapsTransmissionFilePriorities()
+    {
+        // Transmission reports file priority on its own scale: -1 low, 0 normal, 1 high.
+        FakeTransmissionClient client = new();
+        client.FilesByHash["pack"] =
+        [
+            new TransmissionFileEntry { Index = 0, Name = "Show.S01E01.mkv", Length = 1000, BytesCompleted = 0, Wanted = true, Priority = 1 },
+            new TransmissionFileEntry { Index = 1, Name = "Show.S01E02.mkv", Length = 1000, BytesCompleted = 0, Wanted = true, Priority = -1 },
+            new TransmissionFileEntry { Index = 2, Name = "Show.S01E03.mkv", Length = 1000, BytesCompleted = 0, Wanted = true, Priority = 0 }
+        ];
+        TransmissionService service = CreateService(client);
+
+        IReadOnlyList<TorrentFile> files = await service.GetTorrentFilesAsync("pack");
+
+        await Assert.That(files.Count).IsEqualTo(3);
+        await Assert.That(files[0].Priority).IsEqualTo(TorrentPriority.High);
+        await Assert.That(files[1].Priority).IsEqualTo(TorrentPriority.Low);
+        await Assert.That(files[2].Priority).IsEqualTo(TorrentPriority.Normal);
+        await Assert.That(files[0].IsComplete).IsFalse();
+    }
+
+    [Test]
+    public async Task SetTorrentBandwidthPriorityAsync_MapsEnumToTransmissionScale()
+    {
+        // The scale is tr_priority_t: -1 low, 0 normal, 1 high; anything else is silently rejected.
+        FakeTransmissionClient client = new();
+        TransmissionService service = CreateService(client);
+
+        await service.SetTorrentBandwidthPriorityAsync("h1", TorrentPriority.High);
+        await service.SetTorrentBandwidthPriorityAsync("h2", TorrentPriority.Low);
+
+        await Assert.That(client.BandwidthPriorityCalls[0].Hash).IsEqualTo("h1");
+        await Assert.That(client.BandwidthPriorityCalls[0].Priority).IsEqualTo(1);
+        await Assert.That(client.BandwidthPriorityCalls[1].Hash).IsEqualTo("h2");
+        await Assert.That(client.BandwidthPriorityCalls[1].Priority).IsEqualTo(-1);
+    }
+
+    [Test]
+    public async Task SetTorrentFilePrioritiesAsync_SortsIndicesIntoBands()
+    {
+        FakeTransmissionClient client = new();
+        TransmissionService service = CreateService(client);
+
+        await service.SetTorrentFilePrioritiesAsync("pack", new Dictionary<int, TorrentPriority>
+        {
+            [0] = TorrentPriority.High,
+            [1] = TorrentPriority.High,
+            [2] = TorrentPriority.Normal,
+            [3] = TorrentPriority.Low
+        });
+
+        (string hash, int[]? high, int[]? normal, int[]? low) = client.FilePriorityCalls.Single();
+        await Assert.That(hash).IsEqualTo("pack");
+        await Assert.That(high).IsEquivalentTo([0, 1]);
+        await Assert.That(normal).IsEquivalentTo([2]);
+        await Assert.That(low).IsEquivalentTo([3]);
+    }
+
+    [Test]
+    public async Task SetTorrentQueuePositionAsync_ForwardsTheMove()
+    {
+        FakeTransmissionClient client = new();
+        TransmissionService service = CreateService(client);
+
+        await service.SetTorrentQueuePositionAsync("h1", 2);
+
+        await Assert.That(client.QueuePositionCalls.Single().Hash).IsEqualTo("h1");
+        await Assert.That(client.QueuePositionCalls.Single().Position).IsEqualTo(2);
+    }
+
     [Test]
     public async Task GetTorrents_MapsFields()
     {

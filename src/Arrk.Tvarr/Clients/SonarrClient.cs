@@ -239,14 +239,30 @@ public class SonarrClient : ArrClient
         return JsonSerializer.Deserialize<List<SonarrCalendarDto>>(json, JsonOpts) ?? [];
     }
 
-    public new async Task<List<SonarrQueueItemDto>> GetQueue(CancellationToken ct = default, int pageSize = 20)
+    /// <summary>
+    /// Reads Sonarr's whole download queue, paging until the end. A season pack occupies one queue row
+    /// per episode, all sharing the torrent hash in <c>DownloadId</c>.
+    /// </summary>
+    public new async Task<List<SonarrQueueItemDto>> GetQueue(CancellationToken ct = default, int pageSize = 200)
     {
-        HttpRequestMessage request = CreateRequest($"/api/v3/queue?page=1&pageSize={pageSize}");
-        HttpResponseMessage response = await Http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-        string json = await response.Content.ReadAsStringAsync(ct);
-        QueuePagingResource<SonarrQueueItemDto>? paged = JsonSerializer.Deserialize<QueuePagingResource<SonarrQueueItemDto>>(json, JsonOpts);
-        return paged?.Records ?? [];
+        const int maxPages = 50;
+
+        List<SonarrQueueItemDto> records = [];
+        for (int page = 1; page <= maxPages; page++)
+        {
+            HttpRequestMessage request = CreateRequest($"/api/v3/queue?page={page}&pageSize={pageSize}");
+            HttpResponseMessage response = await Http.SendAsync(request, ct);
+            response.EnsureSuccessStatusCode();
+            string json = await response.Content.ReadAsStringAsync(ct);
+            QueuePagingResource<SonarrQueueItemDto>? paged =
+                JsonSerializer.Deserialize<QueuePagingResource<SonarrQueueItemDto>>(json, JsonOpts);
+            List<SonarrQueueItemDto> batch = paged?.Records ?? [];
+            records.AddRange(batch);
+            if (batch.Count < pageSize)
+                break;
+        }
+
+        return records;
     }
 
     public virtual async Task DeleteQueueItem(
@@ -399,4 +415,21 @@ public class SonarrQueueItemDto
     public DateTime? EstimatedCompletionTime { get; set; }
     public DateTime Added { get; set; }
     public string DownloadId { get; set; } = "";
+
+    /// <summary>The episode this row is fetching; null for rows without one (e.g. unknown items).</summary>
+    public SonarrQueueEpisodeDto? Episode { get; set; }
+
+    /// <summary>The series this row belongs to, when Sonarr resolved it.</summary>
+    public SonarrQueueSeriesDto? Series { get; set; }
+}
+
+public class SonarrQueueEpisodeDto
+{
+    public int SeasonNumber { get; set; }
+    public int EpisodeNumber { get; set; }
+}
+
+public class SonarrQueueSeriesDto
+{
+    public string Title { get; set; } = "";
 }

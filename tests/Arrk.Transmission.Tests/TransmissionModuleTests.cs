@@ -57,6 +57,29 @@ public class TransmissionModuleTests
     }
 
     [Test]
+    public async Task ConfigureServices_RegistersPrioritizerAsTheSameInstance()
+    {
+        // Every capability must be served by one shared TransmissionService so state and events
+        // stay coherent, and the narrow read seam must resolve like the full client.
+        ServiceCollection services = new();
+        services.AddLogging();
+        IConfiguration config = Config();
+        services.AddSingleton(config);
+        services.AddSingleton(new ArrkInstance(Config(new() { ["StackName"] = "test" })));
+
+        new TransmissionModule().ConfigureServices(services, config);
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        ITorrentDownloader downloader = provider.GetRequiredService<ITorrentDownloader>();
+        ITorrentReader reader = provider.GetRequiredService<ITorrentReader>();
+        ITorrentPrioritizer prioritizer = provider.GetRequiredService<ITorrentPrioritizer>();
+
+        await Assert.That(prioritizer).IsTypeOf<TransmissionService>();
+        await Assert.That(ReferenceEquals(downloader, reader)).IsTrue();
+        await Assert.That(ReferenceEquals(downloader, prioritizer)).IsTrue();
+    }
+
+    [Test]
     public async Task ConfigureServices_BindsCamelCaseConfig()
     {
         ServiceCollection services = new();

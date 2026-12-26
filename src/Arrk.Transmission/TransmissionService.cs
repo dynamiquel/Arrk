@@ -12,7 +12,7 @@ public class TransmissionService(
     TransmissionClient client,
     IOptionsMonitor<TorrentDownloaderConfig> config,
     ILogger<TransmissionService> logger)
-    : ITorrentDownloader
+    : ITorrentDownloader, ITorrentPrioritizer
 {
     public event EventHandler<TorrentsChangedEventArgs>? TorrentsUpdated;
     public event EventHandler<TorrentStateChangedEventArgs>? TorrentStateChanged;
@@ -150,6 +150,60 @@ public class TransmissionService(
         TorrentStateChanged?.Invoke(this, new() { Torrent = torrent });
     }
 
+    // ITorrentPrioritizer: the ordering seam TV uses to download episodes in order.
+
+    public async Task<IReadOnlyList<TorrentFile>> GetTorrentFilesAsync(string hash, CancellationToken ct = default)
+    {
+        List<TransmissionFileEntry> files = await client.GetTorrentFiles(hash, ct);
+        return files
+            .Select(f => new TorrentFile(f.Index, f.Name, f.Length, f.BytesCompleted, f.Wanted, MapPriority(f.Priority)))
+            .ToList();
+    }
+
+    public Task SetTorrentBandwidthPriorityAsync(string hash, TorrentPriority priority, CancellationToken ct = default)
+    {
+        // Transmission's priority scale is tr_priority_t: -1 low, 0 normal, 1 high, and it silently
+        // rejects anything else. Bandwidth and file priorities share the same scale.
+        return client.SetTorrentBandwidthPriority(hash, MapPriority(priority), ct);
+    }
+
+    public async Task SetTorrentQueuePositionAsync(string hash, int position, CancellationToken ct = default)
+    {
+        await client.SetTorrentQueuePosition(hash, position, ct);
+        logger.LogInformation("Moved torrent {Hash} to queue position {Position}", hash, position);
+    }
+
+    public Task SetTorrentFilePrioritiesAsync(
+        string hash,
+        IReadOnlyDictionary<int, TorrentPriority> prioritiesByFileIndex,
+        CancellationToken ct = default)
+    {
+        if (prioritiesByFileIndex.Count == 0)
+            return Task.CompletedTask;
+
+        // Transmission reports file priorities on its own scale (-1 low, 0 normal, 1 high), which the
+        // setter takes as band index lists rather than numbers.
+        List<int> high = [.. prioritiesByFileIndex.Where(p => p.Value == TorrentPriority.High).Select(p => p.Key)];
+        List<int> normal = [.. prioritiesByFileIndex.Where(p => p.Value == TorrentPriority.Normal).Select(p => p.Key)];
+        List<int> low = [.. prioritiesByFileIndex.Where(p => p.Value == TorrentPriority.Low).Select(p => p.Key)];
+        return client.SetTorrentFilePriorities(hash, high.ToArray(), normal.ToArray(), low.ToArray(), ct);
+    }
+
+    /// <summary>Transmission priorities (bandwidth and file alike) are -1 low, 0 normal, 1 high.</summary>
+    static int MapPriority(TorrentPriority priority) => priority switch
+    {
+        TorrentPriority.Low => -1,
+        TorrentPriority.High => 1,
+        _ => 0
+    };
+
+    static TorrentPriority MapPriority(int priority) => priority switch
+    {
+        < 0 => TorrentPriority.Low,
+        > 0 => TorrentPriority.High,
+        _ => TorrentPriority.Normal
+    };
+
     static TorrentItem MapToTorrentItem(TransmissionTorrent t)
     {
         // An error flag takes precedence over the status code: Transmission reports errors
@@ -196,6 +250,8 @@ public class TransmissionService(
             Downloaded = t.TotalSize - t.LeftUntilDone,
             RemainingTime = remaining,
             DownloadDir = t.DownloadDir,
+            QueuePosition = (int)t.QueuePosition,
+            BandwidthPriority = MapPriority(t.BandwidthPriority),
         };
     }
 }

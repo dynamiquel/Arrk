@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Arrk.Core;
 using Arrk.Core.Configuration;
 using Arrk.Core.Services;
+using Arrk.Transmission;
 using Arrk.Tvarr.Clients;
 using Arrk.Tvarr.Configurations;
 using Arrk.Tvarr.Jobs;
@@ -82,6 +83,23 @@ public class TvModuleTests
     }
 
     [Test]
+    public async Task ConfigureServices_ResolvesEpisodeOrderServiceWithDownloaderCapabilities()
+    {
+        // Episode ordering depends on the downloader's optional capabilities; the module graph must
+        // actually provide them, or the job would silently no-op.
+        ServiceCollection services = Services();
+        IConfiguration config = Config();
+        services.AddSingleton(config);
+        new TransmissionModule().ConfigureServices(services, config);
+        new TvModule().ConfigureServices(services, config);
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        await Assert.That(provider.GetService<EpisodeOrderService>()).IsNotNull();
+        await Assert.That(provider.GetService<ITorrentReader>()).IsNotNull();
+        await Assert.That(provider.GetService<ITorrentPrioritizer>()).IsNotNull();
+    }
+
+    [Test]
     public async Task ConfigureServices_ClientBaseUrlsUseInstanceNames()
     {
         ServiceCollection services = Services();
@@ -132,14 +150,14 @@ public class TvModuleTests
     }
 
     [Test]
-    public async Task ConfigureJobs_RegistersSevenScheduledJobs()
+    public async Task ConfigureJobs_RegistersEightScheduledJobs()
     {
         ConfigureHangfire();
         FakeJobProvider provider = new();
 
         new TvModule().ConfigureJobs(provider, new ServiceCollection().BuildServiceProvider());
 
-        await Assert.That(provider.Scheduled.Count).IsEqualTo(7);
+        await Assert.That(provider.Scheduled.Count).IsEqualTo(8);
         await Assert.That(provider.Scheduled.Select(s => s.JobType)).Contains(typeof(TvUploadCleanupJob));
         await Assert.That(provider.Scheduled.Select(s => s.JobType)).Contains(typeof(RootFolderSyncJob));
         await Assert.That(provider.Scheduled.Select(s => s.JobType)).Contains(typeof(QualityProfileSyncJob));
@@ -147,12 +165,15 @@ public class TvModuleTests
         await Assert.That(provider.Scheduled.Select(s => s.JobType)).Contains(typeof(ProwlarrAppSyncJob));
         await Assert.That(provider.Scheduled.Select(s => s.JobType)).Contains(typeof(FailedDownloadHandlingSyncJob));
         await Assert.That(provider.Scheduled.Select(s => s.JobType)).Contains(typeof(MissingContentSearchJob));
+        await Assert.That(provider.Scheduled.Select(s => s.JobType)).Contains(typeof(EpisodeOrderJob));
         await Assert.That(provider.Scheduled.Single(s => s.JobType == typeof(RootFolderSyncJob)).Cron)
             .IsEqualTo(RootFolderSyncJob.DefaultCron);
         await Assert.That(provider.Scheduled.Single(s => s.JobType == typeof(FailedDownloadHandlingSyncJob)).Cron)
             .IsEqualTo(FailedDownloadHandlingSyncJob.DefaultCron);
         await Assert.That(provider.Scheduled.Single(s => s.JobType == typeof(MissingContentSearchJob)).Cron)
             .IsEqualTo(MissingContentSearchJob.DefaultCron);
+        await Assert.That(provider.Scheduled.Single(s => s.JobType == typeof(EpisodeOrderJob)).Cron)
+            .IsEqualTo(EpisodeOrderJob.DefaultCron);
         await Assert.That(provider.OptionsChangeJobs.Count).IsEqualTo(5);
     }
 }

@@ -142,6 +142,7 @@ public class TvModule : IArrkModule
         services.AddSingleton<TvImportAiMatcher>();
         services.AddSingleton<TvImportService>();
         services.AddSingleton<TvUploadCleanupJob>();
+        services.AddSingleton<EpisodeOrderService>();
         services.AddHostedService<DownloadEventHandler>();
         services.AddSingleton<MediaImportMonitor>();
         services.AddSingleton<DownloadImportRecoveryService>();
@@ -186,7 +187,10 @@ public class TvModule : IArrkModule
                 FailedDownloadHandlingSyncJob.DefaultCron)
             .RegisterScheduled<MissingContentSearchJob>(
                 j => j.Execute(CancellationToken.None),
-                MissingContentSearchJob.DefaultCron);
+                MissingContentSearchJob.DefaultCron)
+            .RegisterScheduled<EpisodeOrderJob>(
+                j => j.Execute(CancellationToken.None),
+                EpisodeOrderJob.DefaultCron);
 
         RecurringJob.AddOrUpdate<TorrentCleanupJob>(
             "torrent-cleanup",

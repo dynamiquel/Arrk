@@ -35,6 +35,37 @@ public sealed class FakeTransmissionClient : TransmissionClient
     public List<(int? Up, bool? UpEnabled, int? Down, bool? DownEnabled, int? MaxDl, int? MaxSeeds)>
         SessionLimitCalls { get; } = [];
 
+    public Dictionary<string, List<TransmissionFileEntry>> FilesByHash { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<(string Hash, int Priority)> BandwidthPriorityCalls { get; } = [];
+    public List<(string Hash, int Position)> QueuePositionCalls { get; } = [];
+    public List<(string Hash, int[]? High, int[]? Normal, int[]? Low)> FilePriorityCalls { get; } = [];
+
+    public override Task<List<TransmissionFileEntry>> GetTorrentFiles(string hash, CancellationToken ct = default)
+        => Task.FromResult(FilesByHash.GetValueOrDefault(hash) ?? []);
+
+    public override Task SetTorrentBandwidthPriority(string hash, int priority, CancellationToken ct = default)
+    {
+        BandwidthPriorityCalls.Add((hash, priority));
+        return Task.CompletedTask;
+    }
+
+    public override Task SetTorrentQueuePosition(string hash, int position, CancellationToken ct = default)
+    {
+        QueuePositionCalls.Add((hash, position));
+        return Task.CompletedTask;
+    }
+
+    public override Task SetTorrentFilePriorities(
+        string hash,
+        int[]? high = null,
+        int[]? normal = null,
+        int[]? low = null,
+        CancellationToken ct = default)
+    {
+        FilePriorityCalls.Add((hash, high, normal, low));
+        return Task.CompletedTask;
+    }
+
     public override Task<List<TransmissionTorrent>> GetTorrents(
         string[]? fields = null,
         TransmissionTorrentSort? sort = null,

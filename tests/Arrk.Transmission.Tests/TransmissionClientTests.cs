@@ -553,6 +553,84 @@ public class TransmissionClientTests
     }
 
     [Test]
+    public async Task SetTorrentFilePriorities_SendsBandsAndOmitsEmptyOnes()
+    {
+        FakeHttpMessageHandler handler = new();
+        handler.EnqueueJson("""{"result":"success"}""");
+        using TransmissionClient client = CreateClient(handler);
+
+        await client.SetTorrentFilePriorities("hash1", high: [0, 1], low: [2, 3, 4]);
+
+        JsonElement args = Body(handler.Requests[0]).GetProperty("arguments");
+        await Assert.That(args.GetProperty("ids").EnumerateArray().First().GetString()).IsEqualTo("hash1");
+        await Assert.That(args.GetProperty("priority-high").EnumerateArray().Count()).IsEqualTo(2);
+        await Assert.That(args.TryGetProperty("priority-normal", out _)).IsFalse();
+        await Assert.That(args.GetProperty("priority-low").EnumerateArray().Count()).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task SetTorrentFilePriorities_NoBands_SendsNothing()
+    {
+        // An empty priority array means "all files" in the RPC, so a no-op must not be sent at all.
+        FakeHttpMessageHandler handler = new();
+        using TransmissionClient client = CreateClient(handler);
+
+        await client.SetTorrentFilePriorities("hash1");
+
+        await Assert.That(handler.Requests).IsEmpty();
+    }
+
+    [Test]
+    public async Task SetTorrentBandwidthPriority_ByHash_AddressesTheHash()
+    {
+        FakeHttpMessageHandler handler = new();
+        handler.EnqueueJson("""{"result":"success"}""");
+        using TransmissionClient client = CreateClient(handler);
+
+        await client.SetTorrentBandwidthPriority("abc123", 2);
+
+        JsonElement args = Body(handler.Requests[0]).GetProperty("arguments");
+        await Assert.That(args.GetProperty("ids").EnumerateArray().First().GetString()).IsEqualTo("abc123");
+        await Assert.That(args.GetProperty("bandwidth-priority").GetInt32()).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task SetTorrentQueuePosition_ByHash_AddressesTheHash()
+    {
+        FakeHttpMessageHandler handler = new();
+        handler.EnqueueJson("""{"result":"success"}""");
+        using TransmissionClient client = CreateClient(handler);
+
+        await client.SetTorrentQueuePosition("abc123", 4);
+
+        JsonElement args = Body(handler.Requests[0]).GetProperty("arguments");
+        await Assert.That(args.GetProperty("ids").EnumerateArray().First().GetString()).IsEqualTo("abc123");
+        await Assert.That(args.GetProperty("queue-position").GetInt32()).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task GetTorrentFiles_ByHash_RequestsFilesAndStats()
+    {
+        FakeHttpMessageHandler handler = new();
+        handler.EnqueueJson("""
+            {"result":"success","arguments":{"torrents":[{
+                "files":[{"name":"Show.S01E01.mkv","length":1000,"bytesCompleted":1000},{"name":"Show.S01E02.mkv","length":1000,"bytesCompleted":0}],
+                "fileStats":[{"bytesCompleted":1000,"wanted":true,"priority":1},{"bytesCompleted":0,"wanted":true,"priority":0}]
+            }]}}
+            """);
+        using TransmissionClient client = CreateClient(handler);
+
+        List<TransmissionFileEntry> files = await client.GetTorrentFiles("abc123");
+
+        JsonElement args = Body(handler.Requests[0]).GetProperty("arguments");
+        await Assert.That(args.GetProperty("ids").EnumerateArray().First().GetString()).IsEqualTo("abc123");
+        await Assert.That(args.GetProperty("fields").EnumerateArray().Count()).IsEqualTo(2);
+        await Assert.That(files.Count).IsEqualTo(2);
+        await Assert.That(files[0].Priority).IsEqualTo(1);
+        await Assert.That(files[1].Wanted).IsTrue();
+    }
+
+    [Test]
     public async Task GetQueuePosition_ReturnsPositionForTorrent()
     {
         FakeHttpMessageHandler handler = new();
