@@ -49,6 +49,7 @@ ai:
   provider: gemini
   apiKey: ""
   baseUrl: ""
+  reasoningEffort: ""              # optional none | low | medium | high | extraHigh
   models:
     low: gemini-3.5-flash-lite      # falls back to Medium when blank
     medium: gemini-3.6-flash
@@ -106,6 +107,12 @@ always uses Medium. High remains available to explicit callers and falls back to
 blank. Numeric usage roles stay stable (Medium=0, Low=1, High=2). Matching resolved model ids
 reuse the same client instead of retrying a rate limit against an identical model.
 
+`reasoningEffort` is sent as the provider's reasoning-effort hint when set and left at the
+provider default when blank. Lower effort is useful for Gemini thinking models, which otherwise
+spend output tokens and many seconds reasoning before a short answer. `baseUrl` is rejected when
+it contains stray quotes or whitespace, because `Uri` would otherwise accept them and build a
+wrong endpoint.
+
 ## Features
 
 | Feature | Owned by | Config |
@@ -157,7 +164,7 @@ the popup discards the thread.
   ceiling. Tool bodies share a 6,000-character replay budget, newest first; an oversized body
   is explicitly omitted, never sliced into misleading partial JSON. Later action outcomes
   therefore cannot disappear behind a large earlier lookup. Small omission/name overhead is extra.
-- A `429` retries once on a distinct Low client.
+- A `429` or transient `5xx` overload retries once on a distinct Low client.
 - `search_media` supports genre, person, year, anime, library/discovery scope and sort, so
   questions like "what anime do I have" or "that new Tom Cruise film" are one tool call.
 - Search and recommendation wire results omit artwork URLs. `get_media` bounds overview
@@ -168,7 +175,8 @@ the popup discards the thread.
 - Destructive and quality-changing tools return a one-click confirmation. The button runs through
   `AssistantActionRunner` without a model call, so a model cannot delete or re-download on its
   own.
-- Provider errors become a friendly status-aware message; the exception stays in the log.
+- Provider errors, timeouts and overloads become a friendly actionable message; the exception
+  stays in the log.
 
 Personas change wording only. Plain, Jarvis and Cortana are built in; Johnson, Emilia and Coconut
 ship as editable custom entries. The choice is stored per user.

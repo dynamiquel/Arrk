@@ -160,6 +160,43 @@ public class AiConfigValidatorTests
     }
 
     [Test]
+    [Arguments("", true)]
+    [Arguments("low", true)]
+    [Arguments("MEDIUM", true)]
+    [Arguments("extra-high", true)]
+    [Arguments("extreme", false)]
+    public async Task ReasoningEffort_MustBeBlankOrKnown(string effort, bool valid)
+    {
+        AiConfig config = new() { ReasoningEffort = effort };
+
+        await Assert.That(Validate(config).IsValid).IsEqualTo(valid);
+    }
+
+    [Test]
+    public async Task Enabled_BaseUrlWithStrayQuoteOrWhitespace_IsInvalid()
+    {
+        AiConfig quoted = new()
+        {
+            Enabled = true,
+            Provider = AiProviders.Gemini,
+            ApiKey = "key",
+            Models = new AiModelsConfig { Medium = "gemini-3.6-flash" },
+            BaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/\""
+        };
+        AiConfig spaced = new()
+        {
+            Enabled = true,
+            Provider = AiProviders.Gemini,
+            ApiKey = "key",
+            Models = new AiModelsConfig { Medium = "gemini-3.6-flash" },
+            BaseUrl = " https://generativelanguage.googleapis.com/v1beta/openai/"
+        };
+
+        await Assert.That(Validate(quoted).IsValid).IsFalse();
+        await Assert.That(Validate(spaced).IsValid).IsFalse();
+    }
+
+    [Test]
     [Arguments(127, false)]
     [Arguments(128, true)]
     [Arguments(1200, true)]

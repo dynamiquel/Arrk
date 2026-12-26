@@ -130,6 +130,8 @@ public class AiClientFactoryTests
 
         await Assert.That(factory.TryResolveEndpoint(new AiConfig { Provider = AiProviders.OpenAi, BaseUrl = "not a url" }, out _)).IsFalse();
         await Assert.That(factory.TryResolveEndpoint(new AiConfig { Provider = AiProviders.OpenAi, BaseUrl = "ftp://nope" }, out _)).IsFalse();
+        await Assert.That(factory.TryResolveEndpoint(new AiConfig { Provider = AiProviders.Gemini, BaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/\"" }, out _)).IsFalse();
+        await Assert.That(factory.TryResolveEndpoint(new AiConfig { Provider = AiProviders.Gemini, BaseUrl = " https://generativelanguage.googleapis.com/v1beta/openai/" }, out _)).IsFalse();
     }
 
     [Test]

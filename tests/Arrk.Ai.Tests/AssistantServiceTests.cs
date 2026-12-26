@@ -1,5 +1,7 @@
 using Microsoft.Extensions.AI;
 using Arrk.Ai.Data;
+using Arrk.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Arrk.Ai.Tests;
 
@@ -377,11 +379,71 @@ public class AssistantServiceTests
     }
 
     [Test]
+    public async Task Assistant_AppliesConfiguredReasoningEffort()
+    {
+        using AssistantTestHost host = new();
+        host.Config.ReasoningEffort = "low";
+        ScriptedChatClient client = new ScriptedChatClient().ThenAnswer("ok");
+        AssistantService service = host.CreateService(client);
+
+        await Collect(service.StreamAsync(AssistantTestHost.User(), "hello"));
+
+        await Assert.That(client.Requests[0].Options?.Reasoning?.Effort).IsEqualTo(ReasoningEffort.Low);
+    }
+
+    [Test]
     public async Task Describe_ExplainsAProviderStatus_InsteadOfLeakingTheException()
     {
         string generic = AssistantService.Describe(new InvalidOperationException("boom"));
 
         await Assert.That(generic).Contains("InvalidOperationException");
         await Assert.That(generic).Contains("Configuration → AI");
+    }
+
+    [Test]
+    public async Task Describe_ExplainsTimeouts_AndUnwrapsAggregateExceptions()
+    {
+        string direct = AssistantService.Describe(new TimeoutException("slow"));
+        string wrapped = AssistantService.Describe(new AggregateException(new TimeoutException("slow")));
+
+        await Assert.That(direct).Contains("timed out");
+        await Assert.That(direct).Contains("ai.timeoutSeconds");
+        await Assert.That(wrapped).IsEqualTo(direct);
+    }
+
+    [Test]
+    public async Task Describe_ExplainsProviderOverload()
+    {
+        using AssistantTestHost host = new();
+        FakeHttpMessageHandler transport = new();
+        transport.Fallback = (_, _) => Task.FromResult(FakeHttpMessageHandler.JsonResponse(
+            """{"error":{"message":"overloaded","type":"server_error"}}""",
+            System.Net.HttpStatusCode.ServiceUnavailable));
+        IChatClient client = new AiClientFactory(NullLogger<AiClientFactory>.Instance, transport)
+            .Create(ConfigFor(host), AiModelRole.Medium)!;
+        Exception? failure = null;
+        try
+        {
+            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(
+                               [new ChatMessage(ChatRole.User, "hi")]))
+            {
+            }
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+
+        await Assert.That(failure).IsNotNull();
+        string message = AssistantService.Describe(failure!);
+        await Assert.That(message).Contains("503");
+        await Assert.That(message).Contains("temporarily");
+    }
+
+    static AiConfig ConfigFor(AssistantTestHost host)
+    {
+        host.Config.Provider = AiProviders.Ollama;
+        host.Config.Models = new AiModelsConfig { Medium = "m" };
+        return host.Config;
     }
 }

@@ -8,7 +8,7 @@ AI is off by default. An administrator needs an account with an AI provider, or 
 
 1. Open Configuration → AI and enable AI.
 2. Choose your provider. Enter its API key if required. For a custom service, enter its base URL and check that it supports the OpenAI-compatible API, the request format Arrk uses. A local service must be reachable from Arrk, not just from your browser.
-3. Enter a Medium model supported by your provider. The assistant always uses Medium; Low and High are optional for background and explicit work.
+3. Enter a Medium model supported by your provider. The assistant always uses Medium; Low and High are optional for background and explicit work. If your provider supports reasoning effort, such as Gemini thinking models, set `ai.reasoningEffort` to `low` for faster answers.
 4. Review the individual feature switches. Enable the assistant for chat; review automatic features before allowing background usage.
 5. Open AI Usage at `/ai` and select Test AI. Read the result before trying the assistant.
 
@@ -21,7 +21,7 @@ For manual setup, the main keys are `ai.enabled`, `ai.provider`, `ai.apiKey`, `a
 The assistant always uses the Medium model. There is no per-question tier selector.
 
 - Medium answers assistant questions.
-- Low is used for background ranking, matching and summaries, and as a rate-limit fallback.
+- Low is used for background ranking, matching and summaries, and as a rate-limit or temporary-overload fallback.
 - High is optional for explicitly demanding requests and falls back to Medium when blank.
 
 Configure them with `ai.models.low`, `ai.models.medium` and `ai.models.high`. The Medium model is required when AI is enabled; blank Low or High settings use Medium.
