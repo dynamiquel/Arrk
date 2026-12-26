@@ -381,15 +381,25 @@ public class TransmissionClient : IDisposable
         }, ct);
     }
 
-    public virtual async Task SetTorrentBandwidthPriority(long id, int priority, CancellationToken ct = default)
+    public virtual Task SetTorrentBandwidthPriority(long id, int priority, CancellationToken ct = default)
+        => SetTorrentBandwidthPriorityCore(id, priority, ct);
+
+    /// <summary>Bandwidth priority for a torrent addressed by infohash (the RPC accepts hashes as ids).</summary>
+    public virtual Task SetTorrentBandwidthPriority(string hash, int priority, CancellationToken ct = default)
+        => SetTorrentBandwidthPriorityCore(hash, priority, ct);
+
+    async Task SetTorrentBandwidthPriorityCore(object id, int priority, CancellationToken ct)
     {
+        // Both key spellings are sent: Transmission 4.0.x reads kebab-case, 4.1+ reads snake_case,
+        // and each version silently ignores the one it does not know.
         await SendRequest(new
         {
             method = "torrent-set",
             arguments = new Dictionary<string, object>
             {
                 ["ids"] = new[] { id },
-                ["bandwidth-priority"] = priority
+                ["bandwidth-priority"] = priority,
+                ["bandwidth_priority"] = priority
             }
         }, ct);
     }
@@ -402,8 +412,68 @@ public class TransmissionClient : IDisposable
             arguments = new Dictionary<string, object>
             {
                 ["ids"] = new[] { id },
-                ["queue-position"] = position
+                ["queue-position"] = position,
+                ["queue_position"] = position
             }
+        }, ct);
+    }
+
+    /// <summary>Queue position for a torrent addressed by infohash. Transmission moves the torrent to the
+    /// given position and shifts the torrents it passes, so callers sequence moves to reach an arrangement.</summary>
+    public virtual async Task SetTorrentQueuePosition(string hash, int position, CancellationToken ct = default)
+    {
+        await SendRequest(new
+        {
+            method = "torrent-set",
+            arguments = new Dictionary<string, object>
+            {
+                ["ids"] = new[] { hash },
+                ["queue-position"] = position,
+                ["queue_position"] = position
+            }
+        }, ct);
+    }
+
+    /// <summary>
+    /// Sets per-file priorities inside one torrent (addressed by infohash). Empty bands must be omitted,
+    /// not sent as empty arrays: the RPC treats an empty <c>priority-*</c> array as "all files". Both
+    /// key spellings are sent because 4.0.x reads kebab-case and 4.1+ reads snake_case.
+    /// </summary>
+    public virtual async Task SetTorrentFilePriorities(
+        string hash,
+        int[]? high = null,
+        int[]? normal = null,
+        int[]? low = null,
+        CancellationToken ct = default)
+    {
+        Dictionary<string, object> arguments = new Dictionary<string, object>
+        {
+            ["ids"] = new[] { hash }
+        };
+
+        if (high is { Length: > 0 })
+        {
+            arguments["priority-high"] = high;
+            arguments["priority_high"] = high;
+        }
+        if (normal is { Length: > 0 })
+        {
+            arguments["priority-normal"] = normal;
+            arguments["priority_normal"] = normal;
+        }
+        if (low is { Length: > 0 })
+        {
+            arguments["priority-low"] = low;
+            arguments["priority_low"] = low;
+        }
+
+        if (arguments.Count == 1)
+            return;
+
+        await SendRequest(new
+        {
+            method = "torrent-set",
+            arguments
         }, ct);
     }
 
@@ -414,13 +484,20 @@ public class TransmissionClient : IDisposable
     }
 
     public virtual async Task<List<TransmissionFileEntry>> GetTorrentFiles(long id, CancellationToken ct = default)
+        => await GetTorrentFilesCore(new[] { id }, ct);
+
+    /// <summary>File list for a torrent addressed by infohash (the RPC accepts hashes as ids).</summary>
+    public virtual async Task<List<TransmissionFileEntry>> GetTorrentFiles(string hash, CancellationToken ct = default)
+        => await GetTorrentFilesCore(new[] { hash }, ct);
+
+    async Task<List<TransmissionFileEntry>> GetTorrentFilesCore(object ids, CancellationToken ct)
     {
         TransmissionResponse response = await SendRequest(new
         {
             method = "torrent-get",
             arguments = new
             {
-                ids = new[] { id },
+                ids,
                 fields = new[] { "files", "fileStats" }
             }
         }, ct);

@@ -28,6 +28,12 @@ public class TorrentItem
     /// what they see when scanning for imports.
     /// </summary>
     public string DownloadDir { get; init; } = "";
+
+    /// <summary>Position in the downloader's queue, or -1 when the client does not report one.</summary>
+    public int QueuePosition { get; init; } = -1;
+
+    /// <summary>The torrent's current bandwidth priority relative to the downloader's other torrents.</summary>
+    public TorrentPriority BandwidthPriority { get; init; } = TorrentPriority.Normal;
 }
 
 public enum TorrentState

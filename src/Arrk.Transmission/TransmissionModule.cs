@@ -37,7 +37,11 @@ public class TransmissionModule : IArrkModule
                 TransmissionServiceDefinition.DesiredPassword);
         });
 
-        services.AddSingleton<ITorrentDownloader, TransmissionService>();
+        // One shared instance for every capability so state and events stay coherent.
+        services.AddSingleton<TransmissionService>();
+        services.AddSingleton<ITorrentDownloader>(sp => sp.GetRequiredService<TransmissionService>());
+        services.AddSingleton<ITorrentReader>(sp => sp.GetRequiredService<TransmissionService>());
+        services.AddSingleton<ITorrentPrioritizer>(sp => sp.GetRequiredService<TransmissionService>());
     }
 
     public IReadOnlyList<ModuleDependency> GetDependencies() =>

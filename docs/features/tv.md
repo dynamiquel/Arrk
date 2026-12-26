@@ -45,6 +45,9 @@ UI/API.
 | `services.tv.failedDownloads.retriggerSearch` | `true` | Blocklists failed releases and searches again |
 | `services.tv.missingSearch.enabled` | `true` | Hourly sweep for monitored items still missing a file |
 | `services.tv.search.enabled` | `true` | Shows search, retry and interactive-search actions; disable for a local-only library |
+| `services.tv.episodeOrder.enabled` | `true` | Orders episode downloads so the earliest episodes finish first |
+| `services.tv.episodeOrder.highWindow` | `2` | How many of the earliest in-flight episodes get high priority |
+| `services.tv.episodeOrder.normalWindow` | `2` | Episodes after the high window that keep normal priority; the rest are low |
 
 Quality profiles come from the top-level `qualityProfiles` section, including
 `minimumBitratesMbps` per resolution tier (defaults `1080p: 3`, `2160p: 12`; `0` leaves a tier
@@ -64,6 +67,7 @@ defaults to `$media/tv`.
 | `DownloadImportRecoveryJob` | 1 min | Re-imports completed downloads the arrs refuse to re-import |
 | `MissingContentSearchJob` | Hourly | Searches monitored missing movies/episodes |
 | `TorrentCleanupJob` | 1 min | Processes failed-torrent cleanup rows |
+| `EpisodeOrderJob` | 1 min | Orders in-flight episode downloads (see below) |
 
 Quality profile sync deletes every arr profile not listed in `qualityProfiles.profiles` and never
 updates an existing profile, so the configured list is authoritative.
@@ -151,6 +155,43 @@ process. The download copy stays in place so seeding continues; the seeding and 
 jobs reclaim it later. Unknown torrents without arr history are untouched: the arrs' own
 completed-download handling owns those.
 
+## Episode download order
+
+Sonarr has no native way to download a season's episodes in order: it grabs whatever the indexers
+offer and pushes every torrent to Transmission at once. Arrk closes the gap in the download client,
+so the ordering applies no matter how the grab happened (request, UI search, retry, or a grab made
+directly in Sonarr).
+
+`EpisodeOrderJob` runs every minute and converges Transmission towards episode order:
+
+1. Sonarr's queue is read in full (one row per episode; a season pack's rows share the torrent
+   hash). Episodes still in the queue are "in flight".
+2. `EpisodeOrderPlanner` (pure, no I/O) groups the rows by series and sorts each series' in-flight
+   episodes by (season, episode) - earlier seasons rank ahead of later episodes. The first
+   `highWindow` episodes are high priority, the next `normalWindow` normal, the rest low.
+3. Single-episode torrents get their bandwidth priority set from their episode's tier and are moved
+   into episode order in the download queue.
+4. Season packs get per-file priorities: each episode file gets its episode's tier, so the pack's
+   first episodes complete first. Files are matched by parsing the file name with the local-import
+   parser; complete, unwanted, unmatched or unparseable files (for example absolute-numbered anime)
+   are left untouched.
+5. Only differences are sent, so a settled state costs no RPC calls and the next tick re-checks.
+
+Invariants:
+
+- **A series with fewer than two distinct episodes in flight is never touched.** Grabbing one
+  specific episode is a complete no-op - not even a file listing.
+- **Queue moves stay within the series' own torrents.** Torrents are reinserted at the series'
+  earliest current queue position, so torrents ahead of the group are never displaced. Torrents
+  interleaved inside the group's span end up behind the ordered block (kept in their own order).
+- Only `Downloading`/`Queued` torrents are adjusted; seeding, paused, errored and missing-file
+  torrents are left to the cleanup jobs. Music and movie torrents are never matched, because only
+  hashes present in Sonarr's queue are considered.
+
+The pass is a preference, not a lock: low-priority episodes still download when there is spare
+capacity. It is skipped while TV is disabled or unhealthy, and silently no-ops when the downloader
+does not implement `ITorrentPrioritizer`.
+
 ## Deletion and failed downloads
 
 Deleting a movie or series removes matching torrents from Transmission (arr deletes do not),
@@ -190,3 +231,6 @@ namespaces. See [`requests.md`](requests.md).
 8. The shared release picker assumes one provider and routes a grab by indexer name.
 9. Without TMDB, anime fallback filters only the Animation genre and does not set the anime flag.
 10. Search is delegated to the arrs; Arrk does not fan out searches itself.
+11. Episode order is a best effort inside the downloader: absolute-numbered anime packs cannot be
+    file-ordered, and Transmission's piece selection treats priority as a preference, so a rare
+    piece of a low-priority episode can still arrive early.
