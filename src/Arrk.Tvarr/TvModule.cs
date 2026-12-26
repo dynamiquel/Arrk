@@ -144,6 +144,7 @@ public class TvModule : IArrkModule
         services.AddSingleton<TvUploadCleanupJob>();
         services.AddHostedService<DownloadEventHandler>();
         services.AddSingleton<MediaImportMonitor>();
+        services.AddSingleton<DownloadImportRecoveryService>();
         services.AddSingleton<TorrentCleanupJob>();
         services.AddSingleton<FailedDownloadHandlingSync>();
         services.AddSingleton<IModuleEntityConfiguration, PendingTorrentCleanupConfiguration>();
@@ -197,5 +198,12 @@ public class TvModule : IArrkModule
             "media-import-monitor",
             j => j.Execute(CancellationToken.None),
             MediaImportMonitorJob.DefaultCron);
+
+        // Re-import completed downloads the arrs consider "already imported" after their files
+        // were deleted - runs every minute.
+        RecurringJob.AddOrUpdate<DownloadImportRecoveryJob>(
+            "download-import-recovery",
+            j => j.Execute(CancellationToken.None),
+            DownloadImportRecoveryJob.DefaultCron);
     }
 }

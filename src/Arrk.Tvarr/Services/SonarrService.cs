@@ -101,6 +101,15 @@ public partial class SonarrService : ArrService, ISeriesLibrary, ISeriesLibraryW
         return await _client.GetRecentHistory(pageSize, ct);
     }
 
+    /// <summary>
+    /// Sonarr history for one download id (torrent hash). History persists after the download
+    /// leaves the client, so it is the reliable way to map a torrent back to its episodes.
+    /// </summary>
+    public async Task<List<HistoryDto>> GetHistoryByDownloadId(string downloadId, CancellationToken ct = default)
+    {
+        return await _client.GetHistoryByDownloadId(downloadId, ct);
+    }
+
     async Task<(Dictionary<int, EpisodeFileDto> ByEpisode, Dictionary<int, EpisodeFileDto> ByFile)>
         BuildEpisodeFileIndex(int seriesId, CancellationToken ct)
     {

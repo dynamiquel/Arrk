@@ -21,6 +21,13 @@ public class TorrentItem
     public long Size { get; init; }
     public long Downloaded { get; init; }
     public string RemainingTime { get; init; } = "";
+
+    /// <summary>
+    /// The download directory the torrent writes to, in the download client's own path namespace
+    /// (e.g. <c>/downloads/complete/tv</c>). The arrs mount the same volume, so this path is also
+    /// what they see when scanning for imports.
+    /// </summary>
+    public string DownloadDir { get; init; } = "";
 }
 
 public enum TorrentState

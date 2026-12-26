@@ -80,6 +80,13 @@ bookmarked titles. Evaluation for one item:
 5. `age >= upper` is Stale; `lower > 0 && age >= lower` is Expiring; otherwise Fresh.
 6. `daysRemaining = upper - age` drives the countdown.
 
+`AddedAt` is when the item's files arrived, not when the series or movie was added to the arr: TV
+seasons report the newest episode-file date, movies their movie-file date, and music albums the
+Navidrome library date. A show added months before it airs therefore starts its clock when its
+first episode imports, so freshly downloaded content can never be judged stale and auto-deleted.
+When an arr reports no file dates at all the provider falls back to the library add date, and an
+item with no usable date at all counts as added yesterday (never stale).
+
 TV returns movies and downloaded seasons; music returns downloaded albums. Sizes come from the
 provider and drive the space-saved detail.
 

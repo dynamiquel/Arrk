@@ -21,7 +21,7 @@ Transmission downloads torrents, slskd downloads from Soulseek, and
 enabled; `services.torrentDownloader.enabled` is not consulted.
 
 - LinuxServer image, stack network, named config volume, `$downloads` read-write bind.
-- RPC on 9091 with basic auth (`transmission`/`arrk`); peer port 51413 is internal only.
+- RPC on 9091 with basic auth (`transmission`/`stackarr`); peer port 51413 is internal only.
 - Proxy is opt-in (`/transmission`).
 - `NetworkMode = container:<stack>-gluetun` when VPN-routed; no peer port is published.
 
@@ -122,6 +122,7 @@ download.
 | Slow/stalled/error delete | Music `MusicFailureResolver` | Blacklists the source and re-queues the album |
 | Soulseek failure | `SoulseekFailureCheckJob` | Blacklists the source, cancels and re-queues |
 | Arr import | TV `MediaImportMonitor` | `downloads.imported` notification |
+| Completed download the arr will not re-import | TV `DownloadImportRecoveryService` | Runs the arr's manual import so a re-grab still lands in the library |
 | Music import | `MusicDownloadImportJob` | Library placement and `media.music.*` events |
 
 TV routing uses the first Transmission label: `tv` → Sonarr, `movies` → Radarr, anything else →

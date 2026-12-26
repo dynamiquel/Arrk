@@ -195,6 +195,7 @@ public class TransmissionService(
             Size = t.TotalSize,
             Downloaded = t.TotalSize - t.LeftUntilDone,
             RemainingTime = remaining,
+            DownloadDir = t.DownloadDir,
         };
     }
 }

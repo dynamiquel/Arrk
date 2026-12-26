@@ -31,7 +31,8 @@ public class TransmissionServiceTests
         UploadRatio = 1.25,
         TotalSize = 1000,
         LeftUntilDone = 400,
-        AddedDate = 1_700_000_000
+        AddedDate = 1_700_000_000,
+        DownloadDir = "/downloads/complete/tv"
     };
 
     // Mapping
@@ -94,6 +95,7 @@ public class TransmissionServiceTests
         await Assert.That(item.Ratio).IsEqualTo(1.25);
         await Assert.That(item.Size).IsEqualTo(1000);
         await Assert.That(item.Downloaded).IsEqualTo(600);
+        await Assert.That(item.DownloadDir).IsEqualTo("/downloads/complete/tv");
     }
 
     [Test]
