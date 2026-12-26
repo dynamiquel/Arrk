@@ -86,7 +86,8 @@ public class AiModuleWiringTests
         await Assert.That(provider.GetService<AiService>()).IsNull();
         DocumentationCatalog documents = provider.GetRequiredService<DocumentationCatalog>();
         await Assert.That(documents.Topics.Count).IsEqualTo(8);
-        await Assert.That(documents.GetDocument("tvarr/video")!.Markdown).Contains("Upload");
+        await Assert.That(documents.GetDocument("tvarr/video")!.Markdown).Contains("Import");
+        await Assert.That(documents.GetDocument("tvarr/video")!.Markdown).Contains("Server downloads");
         await Assert.That(documents.GetDocument("ai/assistant")).IsNull();
         await Assert.That(documents.Search("subtitles").Count).IsGreaterThan(0);
     }

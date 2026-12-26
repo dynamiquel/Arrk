@@ -30,7 +30,7 @@ public class TvConfig
     [Description("Search actions in the TV UI")]
     public TvSearchConfig Search { get; set; } = new();
 
-    [Description("Local file uploads and manual import")]
+    [Description("Local media import: upload from your device, or import files already on the server's downloads drive")]
     public TvUploadConfig Uploads { get; set; } = new();
 
     [Description("Episode download ordering (earlier episodes finish first)")]
@@ -51,7 +51,7 @@ public class TvEpisodeOrderConfig
 
 public class TvSearchConfig
 {
-    [Description("Show search and retry-search actions. Disable this for a local-only library; upload remains available from the media dialogs and library pages.")]
+    [Description("Show search and retry-search actions. Disable this for a local-only library; import remains available from the media dialogs and library pages.")]
     public bool Enabled { get; set; } = true;
 }
 

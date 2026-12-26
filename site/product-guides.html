@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Product guides — Arrk</title>
-  <meta name="description" content="Step-by-step help for setting up Arrk, uploading media, playing music and video, managing downloads and sharing with your household.">
+  <meta name="description" content="Step-by-step help for setting up Arrk, importing media, playing music and video, managing downloads and sharing with your household.">
   <link rel="canonical" href="https://dynamiquel.github.io/Arrk/product-guides.html">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/css/site.css">
@@ -20,7 +20,7 @@
   <main id="main" class="product-guides">
     <section class="page-hero"><div class="wrap">
       <h1>Product guides</h1>
-      <p class="lead">Set up your library, upload a movie, fix a stuck download or share Arrk with your household. Find the steps you need below.</p>
+      <p class="lead">Set up your library, import a movie, fix a stuck download or share Arrk with your household. Find the steps you need below.</p>
       <p>New to Arrk? Start with <a href="setup.html">installation</a>, then the <a href="guide.html">setup walkthrough</a>. Already up and running? Pick a topic or use your browser's Find.</p>
       <p>Some settings need an administrator. Keep passwords and API keys private, and back up before changing storage or deleting media.</p>
     </div></section>
@@ -34,7 +34,7 @@
 <a href="#notifications-notifications">Events, notifications and Discord</a>
 <a href="#jellyfin-playback">Video playback and subtitles</a>
 <a href="#orchestration-setup">Installation, storage and configuration</a>
-<a href="#tvarr-video">Movies, TV, anime and local uploads</a>
+<a href="#tvarr-video">Movies, TV, anime and local imports</a>
       </nav></aside>
       <div class="guide-content">
 <article class="guide-section" id="ai-assistant">
@@ -65,14 +65,14 @@
 <li>High is optional for explicitly demanding requests and falls back to Medium when blank.</li></ul>
 <p>Configure them with <code>ai.models.low</code>, <code>ai.models.medium</code> and <code>ai.models.high</code>. The Medium model is required when AI is enabled; blank Low or High settings use Medium.</p>
 <h3 id="ai-assistant-ask-for-facts-or-instructions">Ask for facts or instructions</h3>
-<p>Open the assistant from the app bar. Ask a specific question, such as &quot;How do I upload episodes?&quot;, &quot;What anime do I have?&quot; or &quot;Why is this download paused?&quot;. The assistant can search these guides for instructions and check available Arrk services for current information.</p>
+<p>Open the assistant from the app bar. Ask a specific question, such as &quot;How do I import episodes?&quot;, &quot;What anime do I have?&quot; or &quot;Why is this download paused?&quot;. The assistant can search these guides for instructions and check available Arrk services for current information.</p>
 <p>Follow-up questions can refer to recent results. Closing the popup clears the conversation. A persona changes the assistant&#x27;s tone, not your permissions or the information available to it.</p>
 <p>These guides are also readable without AI. Your administrator may have different features enabled from those described here.</p>
 <h3 id="ai-assistant-search-before-acting">Search before acting</h3>
 <p>Give the title and year, artist or season when names could be confused. Requests, watchlists and playback depend on the services available to your account. Adding a bookmark does not download a title, and an approved request does not mean it is ready to play.</p>
 <p>Review any proposed action and its result. Deleting media and changing quality require an administrator and an explicit confirmation in Arrk. The assistant cannot bypass request approval or your account&#x27;s limits.</p>
 <h3 id="ai-assistant-ranking-matching-and-privacy">Ranking, matching and privacy</h3>
-<p>AI can help choose between suitable music downloads or possible matches for uploaded videos. Normal matching and file checks still apply. If AI is unavailable or uncertain, Arrk keeps its usual non-AI choice. You still review upload matches before import.</p>
+<p>AI can help choose between suitable music downloads or possible matches for imported videos. Normal matching and file checks still apply. If AI is unavailable or uncertain, Arrk keeps its usual non-AI choice. You still review import matches before importing.</p>
 <p>For release ranking or import matching, <code>shadow</code> records what AI would choose without changing the result. <code>ambiguous</code> uses AI only for close choices; <code>always</code> considers it for eligible choices; <code>off</code> disables it. These settings are under <code>ai.features.releaseRanking</code> and <code>ai.features.importMatching</code>.</p>
 <p>AI providers may charge for tokens, the pieces of text sent and received. Automatic features can incur costs without a chat message. Review calls, tokens and limits on AI Usage. Cost estimates require prices configured under <code>ai.pricing</code>; check your provider&#x27;s billing for actual charges.</p>
 <p>Prompt and response storage is off by default with <code>ai.privacy.storePromptText: false</code>; usage counts are still recorded. Turning local prompt storage off does not stop the provider receiving data needed for AI requests. Avoid sending passwords, keys or unnecessary personal details. Check the provider&#x27;s own privacy policy.</p>
@@ -90,7 +90,7 @@
 <p>If connection fails, check that MCP is enabled, HTTPS reaches Arrk, the account is active and approved, and the client sends the exact token in the header. An unsupported client authentication method will not be fixed by entering the token as a URL parameter. Do not send tokens in screenshots or support messages.</p>
 <h3 id="ai-assistant-when-the-assistant-cannot-help">When the assistant cannot help</h3>
 <p>AI can be unavailable because it is disabled, a provider failed or a usage limit was reached. Administrators can inspect AI Usage and the relevant error. A provider rate limit may trigger a retry using a different configured Low model; it is not a guarantee that the question will complete.</p>
-<p>Normal browsing, playback, requests and these guides remain available without a model. Features such as ranking and upload matching keep their non-AI fallback. The assistant itself needs a working provider to answer chat questions.</p>
+<p>Normal browsing, playback, requests and these guides remain available without a model. Features such as ranking and import matching keep their non-AI fallback. The assistant itself needs a working provider to answer chat questions.</p>
 </article>
 <article class="guide-section" id="downloadmanagement-downloads">
 <h2>Downloads, indexers and VPN</h2>
@@ -355,7 +355,7 @@
 <h3 id="orchestration-setup-storage-and-backups">Storage and backups</h3>
 <p>Keep the directories mounted at <code>/config</code>, <code>/downloads</code> and <code>/media</code> persistent. Configuration includes accounts, settings and keys; media holds your library; downloads holds temporary and completed transfers awaiting import.</p>
 <p>Back up configuration and any separate Docker configuration volumes used by managed services. A volume is storage Docker maintains outside a container&#x27;s disposable files. Saving only the Arrk configuration file does not back up the whole stack. Include media in your backup plan if you need to recover the files themselves.</p>
-<p>Leave enough free space for a download and its imported copy. Uploaded videos are copied into the library, so staging and the finished file can occupy space at the same time.</p>
+<p>Leave enough free space for a download and its imported copy. Device uploads are copied into the library, so the temporary copy and the finished file can occupy space at the same time. Imports picked from the server&#x27;s downloads drive need only the finished file&#x27;s space.</p>
 <p>The default TV root is <code>$media/tv</code>, with movies and shows beneath it; music uses <code>$media/music</code>. Administrators can change these through <code>storage.tv</code> and <code>storage.music</code>. Moving a configured root does not move an existing library automatically. Back up first, update mounts and settings, then check the library folders in the affected service.</p>
 <h3 id="orchestration-setup-editing-configuration">Editing configuration</h3>
 <p>Open Configuration for validated editing, help text and version history. Most changes are picked up without restarting Arrk, though a managed service may take time to apply them. Change one area at a time and check the result before continuing.</p>
@@ -374,16 +374,16 @@
 <p>If Arrk opens, check Events at <code>/events</code> and application logs at <code>/logs</code> for the failing service. If it does not open, use <code>docker logs -f arrk</code> for an installation whose container is named <code>arrk</code>. Share only the relevant error with credentials removed, not your entire configuration.</p>
 </article>
 <article class="guide-section" id="tvarr-video">
-<h2>Movies, TV, anime and local uploads</h2>
+<h2>Movies, TV, anime and local imports</h2>
 <nav aria-label="Sections in this topic"><ul>
 <li><a href="#tvarr-video-discovery-versus-library">Discovery versus library</a></li>
 <li><a href="#tvarr-video-add-request-and-search">Add, request and search</a></li>
 <li><a href="#tvarr-video-quality-profiles">Quality profiles</a></li>
-<li><a href="#tvarr-video-upload-a-known-title">Upload a known title</a></li>
+<li><a href="#tvarr-video-import-a-known-title">Import a known title</a></li>
 <li><a href="#tvarr-video-auto-detect-and-correct-a-match">Auto-detect and correct a match</a></li>
 <li><a href="#tvarr-video-finished-downloading-but-not-playable">Finished downloading but not playable</a></li>
 </ul></nav>
-<p>Find something to watch, request missing titles and add video files you already own.</p>
+<p>Find something to watch, request missing titles and import video files you already own.</p>
 <h3 id="tvarr-video-discovery-versus-library">Discovery versus library</h3>
 <p>Open Discover to browse movies, shows and seasonal anime. Discovery is a catalogue of titles you might want; seeing a title there does not mean you have its video file. Movies at <code>/movies</code> and TV at <code>/tv</code> show your library.</p>
 <p>Full discovery needs TMDb credentials configured by an administrator. TMDb supplies movie and TV information and artwork. Without those credentials, search through the library services still works, but discovery and anime results are limited.</p>
@@ -399,21 +399,24 @@
 <li>As an administrator, use Add to Library and choose the available quality and search options. Other users can request the title for approval.</li>
 <li>Follow the request on Requests or the transfer on Downloads. Wait for import before expecting playback.</li></ol>
 <p>An interactive search lets you inspect individual releases, the downloadable versions of a title. Rejected releases are hidden by default; read rejection reasons before overriding a choice.</p>
-<p>For a library using only local files, an administrator can set <code>services.tv.search.enabled: false</code>. This hides search and retry actions but keeps upload available. It does not make your existing library disappear.</p>
+<p>For a library using only local files, an administrator can set <code>services.tv.search.enabled: false</code>. This hides search and retry actions but keeps import available. It does not make your existing library disappear.</p>
 <h3 id="tvarr-video-quality-profiles">Quality profiles</h3>
 <p>A quality profile sets the resolutions Arrk will accept and whether it should upgrade later. Choose the profile when adding or requesting a title. The defaults include Best Available, FHD for 1080p and UHD for 2160p.</p>
 <p>Higher resolution is not always better: bitrate, the amount of video data per second, also matters. Default minimum bitrate settings are 3 Mbps for 1080p and 12 Mbps for 2160p. These affect future downloads, not removal of existing files. Upgrades use extra download traffic and storage.</p>
 <p>Administrators manage profiles in Configuration under <code>qualityProfiles.profiles</code> and bitrate floors under <code>qualityProfiles.minimumBitratesMbps</code>. Setting a bitrate tier to zero leaves it unmanaged. Back up before changing the profile list: profiles removed from it can be removed from the library services too. Changes to an existing profile may not update that profile in those services; check there if the results do not match your settings.</p>
-<h3 id="tvarr-video-upload-a-known-title">Upload a known title</h3>
-<p>You need an administrator account, a supported video file and enough free space for a temporary copy and the imported file. An import adds a file to the organised library; it is separate from uploading the bytes.</p>
-<ol><li>Open the matching title in Discover and choose Upload beside Add to Library, or open the title already in your library.</li>
-<li>In the library, movie details offer Upload; series details offer Upload episodes; an episode menu offers Upload file.</li>
+<h3 id="tvarr-video-import-a-known-title">Import a known title</h3>
+<p>You need an administrator account and a supported video file. An import adds a file to the organised library.</p>
+<ol><li>Open the matching title in Discover and choose Import beside Add to Library, or open the title already in your library.</li>
+<li>In the library, movie details offer Import; series details offer Import season episodes; an episode menu offers Import file.</li>
+<li>Pick where the file comes from:
+<ul><li>This device uploads files from your phone, tablet or computer. Leave enough free space on the server for a temporary copy and the imported file.</li>
+<li>Server downloads opens a file explorer over the downloads drive. Use it to import something already on the server, such as a download that failed to import automatically. Navigate with the breadcrumb, filter by name and select one or more files, even across folders.</li></ul></li>
 <li>Choose the video files and any separate subtitle files in the same batch.</li>
 <li>Review the target and episode mapping, then confirm the import.</li>
 <li>Wait for the imported file to appear in the library and player.</li></ol>
-<p>Arrk copies uploads into their final library folders. Successful temporary copies are normally deleted afterwards; failed copies can remain for retry until the configured retention period expires. Administrators can adjust limits under <code>services.tv.uploads</code> if needed.</p>
+<p>Arrk copies imports into their final library folders. A device upload's temporary copy is normally deleted afterwards; failed copies can remain for retry until the configured retention period expires. A file picked from the server stays in downloads by default so a torrent can keep seeding; turn on the delete switch before importing if you want it removed once the import succeeds. Administrators can adjust limits under <code>services.tv.uploads</code> if needed.</p>
 <h3 id="tvarr-video-auto-detect-and-correct-a-match">Auto-detect and correct a match</h3>
-<p>Use auto-detect upload on a library page when you do not want to select a title first. Arrk suggests a match and shows a score, alternatives and season/episode mapping. The score is a hint, not proof that the match is right.</p>
+<p>Use auto-detect import on a library page when you do not want to select a title first. Arrk suggests a match and shows a score, alternatives and season/episode mapping. The score is a hint, not proof that the match is right.</p>
 <ol><li>Check the title and year, especially for remakes with the same name.</li>
 <li>Review every episode mapping, particularly for anime using continuous episode numbers.</li>
 <li>Choose another candidate or use manual TMDb search if the suggestion is wrong.</li>

@@ -60,7 +60,7 @@
                     }
                     @if (IsAdmin && OnUpload.HasDelegate)
                     {
-                        <MudMenuItem Icon="@Icons.Material.Filled.CloudUpload" OnClick="@(() => OnUpload.InvokeAsync())">Upload file</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Input" OnClick="@(() => OnUpload.InvokeAsync())">Import file</MudMenuItem>
                     }
                     <UiRegion Name="tv.episode.menu" Context="new TvEpisodeActionContext(null, Episode)" />
                     @if (IsAdmin && SearchEnabled && OnInteractiveSearch.HasDelegate)

@@ -13,6 +13,7 @@ public class TvUploadRecordConfiguration : ModuleEntityConfiguration<TvUploadRec
         builder.Property(x => x.FileName).HasMaxLength(512).IsRequired();
         builder.Property(x => x.StoredPath).HasMaxLength(2048).IsRequired();
         builder.Property(x => x.ContainerPath).HasMaxLength(2048).IsRequired();
+        builder.Property(x => x.Source).HasMaxLength(16).IsRequired();
         builder.Property(x => x.Status).HasMaxLength(32).IsRequired();
         builder.Property(x => x.Error).HasMaxLength(2048);
         builder.Property(x => x.Kind).HasMaxLength(32).IsRequired();

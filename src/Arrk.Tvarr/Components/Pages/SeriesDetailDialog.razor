@@ -172,8 +172,8 @@
 
                                 @if (IsAdmin && !IsSearchResult)
                                 {
-                                    <MudTooltip Text="Upload episodes">
-                                        <MudIconButton Icon="@Icons.Material.Filled.CloudUpload" Size="Size.Small" Color="Color.Primary"
+                                    <MudTooltip Text="Import episodes">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Input" Size="Size.Small" Color="Color.Primary"
                                                        OnClick="@(() => UploadSeason(season.SeasonNumber))"
                                                        StopPropagation="true" Class="st-season-monitor-btn" />
                                     </MudTooltip>
@@ -753,7 +753,7 @@
             { x => x.Seasons, _series.Seasons.Where(s => s.SeasonNumber > 0).Select(s => s.SeasonNumber).ToList() }
         };
 
-        await ShowUploadDialog($"Upload season {seasonNumber} episodes", parameters);
+        await ShowUploadDialog($"Import season {seasonNumber} episodes", parameters);
     }
 
     async Task UploadEpisode(TvEpisode episode)
@@ -775,7 +775,7 @@
             { x => x.Seasons, _series.Seasons.Where(s => s.SeasonNumber > 0).Select(s => s.SeasonNumber).ToList() }
         };
 
-        await ShowUploadDialog($"Upload S{episode.SeasonNumber:00}E{episode.EpisodeNumber:00}", parameters);
+        await ShowUploadDialog($"Import S{episode.SeasonNumber:00}E{episode.EpisodeNumber:00}", parameters);
     }
 
     async Task ShowUploadDialog(string title, DialogParameters<TvUploadDialog> parameters)

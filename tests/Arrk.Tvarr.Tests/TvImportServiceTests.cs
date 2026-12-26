@@ -355,4 +355,163 @@ public class TvImportServiceTests
         List<TvUploadRecord> rows = await deps.Store.GetBatchAsync(batch);
         await Assert.That(rows.Single().Status).IsEqualTo(TvUploadStatus.Imported);
     }
+
+    //  Server-download source: files are referenced in place inside the downloads drive.
+
+    static string WriteServerDownload(Dependencies deps, string relativePath)
+    {
+        string full = Path.Combine(deps.Root, "downloads", relativePath.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, "fake video bytes");
+        return full;
+    }
+
+    [Test]
+    public async Task Analyze_FromServerFilesScansTheFolderTheFileLiesIn()
+    {
+        string batch = Guid.NewGuid().ToString("N");
+        FakeHttpMessageHandler radarrHandler = new();
+        FakeHttpMessageHandler sonarrHandler = new();
+        Dependencies deps = BuildDependencies(radarrHandler, sonarrHandler);
+        WriteServerDownload(deps, "manual/Moana.2026.1080p.mkv");
+        List<TvUploadRecord> registered = await deps.Store.RegisterServerFilesAsync(
+            batch, ["manual/Moana.2026.1080p.mkv"], "movie", "movie");
+
+        radarrHandler.Fallback = (request, _) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Get && path == "/api/v3/movie/5")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(MovieBefore));
+            if (request.Method == HttpMethod.Get && path == "/api/v3/manualimport")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(MovieSuggestion(registered.Single().ContainerPath)));
+            return Task.FromResult(FakeHttpMessageHandler.JsonResponse("[]"));
+        };
+        sonarrHandler.Fallback = (_, _) => Task.FromResult(FakeHttpMessageHandler.JsonResponse("[]"));
+
+        TvImportService service = BuildService(deps, deps.Root);
+        TvImportAnalysis analysis = await service.AnalyzeAsync(
+            batch,
+            new TvImportContext(
+                AutoDetect: false,
+                MediaType: "movie",
+                TmdbId: 123,
+                TvdbId: 0,
+                LibraryId: 5,
+                SeasonNumber: 0,
+                EpisodeNumber: 0,
+                Title: "Moana",
+                Year: 2026));
+
+        await Assert.That(analysis.Match!.Title).IsEqualTo("Moana");
+        await Assert.That(analysis.Files.Single().Quality).IsEqualTo("WEBDL-2160p");
+
+        List<CapturedRequest> scans = [.. radarrHandler.Requests
+            .Where(request => request.Method == HttpMethod.Get && request.Uri.AbsolutePath == "/api/v3/manualimport")];
+        await Assert.That(scans.Count).IsEqualTo(1);
+        await Assert.That(Uri.UnescapeDataString(scans[0].Uri.Query)).Contains("folder=/downloads/manual");
+    }
+
+    [Test]
+    public async Task MovieImport_FromTheServerDownloadsDriveKeepsTheOriginalByDefault()
+    {
+        string batch = Guid.NewGuid().ToString("N");
+        FakeHttpMessageHandler radarrHandler = new();
+        FakeHttpMessageHandler sonarrHandler = new();
+        Dependencies deps = BuildDependencies(radarrHandler, sonarrHandler);
+        string serverFile = WriteServerDownload(deps, "manual/Moana.2026.1080p.mkv");
+        List<TvUploadRecord> registered = await deps.Store.RegisterServerFilesAsync(
+            batch, ["manual/Moana.2026.1080p.mkv"], "movie", "movie");
+        TvUploadRecord record = registered.Single();
+
+        string destination = Path.Combine(deps.Root, "media", "tv", "movies", "123", "Moana.mkv");
+        int movieGets = 0;
+        radarrHandler.Fallback = (request, _) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Get && path == "/api/v3/movie/5")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(movieGets++ == 0 ? MovieBefore : MovieAfter(destination)));
+            if (request.Method == HttpMethod.Get && path == "/api/v3/manualimport")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(MovieSuggestion(record.ContainerPath)));
+            if (request.Method == HttpMethod.Post && path == "/api/v3/manualimport")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(MovieSuggestion(record.ContainerPath)));
+            if (request.Method == HttpMethod.Post && path == "/api/v3/command")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(CommandQueued));
+            if (request.Method == HttpMethod.Get && path == "/api/v3/command/77")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(CommandDone));
+            return Task.FromResult(FakeHttpMessageHandler.JsonResponse("[]"));
+        };
+        sonarrHandler.Fallback = (_, _) => Task.FromResult(FakeHttpMessageHandler.JsonResponse("[]"));
+
+        TvImportService service = BuildService(deps, deps.Root);
+        TvImportResult result = await service.ImportAsync(new TvImportRequest
+        {
+            BatchId = batch,
+            MediaType = "movie",
+            LibraryId = 5,
+            TmdbId = 123,
+            Title = "Moana",
+            Year = 2026,
+            QualityProfileId = 1
+        });
+
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Files.Single().Status).IsEqualTo(TvUploadStatus.Imported);
+        await Assert.That(File.Exists(serverFile)).IsTrue();
+
+        CapturedRequest command = radarrHandler.Requests.Single(request =>
+            request.Method == HttpMethod.Post && request.Uri.AbsolutePath == "/api/v3/command");
+        await Assert.That(command.Body).Contains("/downloads/manual/Moana.2026.1080p.mkv");
+
+        List<TvUploadRecord> rows = await deps.Store.GetBatchAsync(batch);
+        await Assert.That(rows.Single().Status).IsEqualTo(TvUploadStatus.Imported);
+        await Assert.That(rows.Single().Source).IsEqualTo(TvImportSource.Server);
+    }
+
+    [Test]
+    public async Task MovieImport_FromTheServerDownloadsDriveDeletesTheOriginalWhenAsked()
+    {
+        string batch = Guid.NewGuid().ToString("N");
+        FakeHttpMessageHandler radarrHandler = new();
+        FakeHttpMessageHandler sonarrHandler = new();
+        Dependencies deps = BuildDependencies(radarrHandler, sonarrHandler);
+        string serverFile = WriteServerDownload(deps, "manual/Moana.2026.1080p.mkv");
+        List<TvUploadRecord> registered = await deps.Store.RegisterServerFilesAsync(
+            batch, ["manual/Moana.2026.1080p.mkv"], "movie", "movie");
+
+        string destination = Path.Combine(deps.Root, "media", "tv", "movies", "123", "Moana.mkv");
+        int movieGets = 0;
+        radarrHandler.Fallback = (request, _) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Get && path == "/api/v3/movie/5")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(movieGets++ == 0 ? MovieBefore : MovieAfter(destination)));
+            if (request.Method == HttpMethod.Get && path == "/api/v3/manualimport")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(MovieSuggestion(registered.Single().ContainerPath)));
+            if (request.Method == HttpMethod.Post && path == "/api/v3/manualimport")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(MovieSuggestion(registered.Single().ContainerPath)));
+            if (request.Method == HttpMethod.Post && path == "/api/v3/command")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(CommandQueued));
+            if (request.Method == HttpMethod.Get && path == "/api/v3/command/77")
+                return Task.FromResult(FakeHttpMessageHandler.JsonResponse(CommandDone));
+            return Task.FromResult(FakeHttpMessageHandler.JsonResponse("[]"));
+        };
+        sonarrHandler.Fallback = (_, _) => Task.FromResult(FakeHttpMessageHandler.JsonResponse("[]"));
+
+        TvImportService service = BuildService(deps, deps.Root);
+        TvImportResult result = await service.ImportAsync(new TvImportRequest
+        {
+            BatchId = batch,
+            MediaType = "movie",
+            LibraryId = 5,
+            TmdbId = 123,
+            Title = "Moana",
+            Year = 2026,
+            QualityProfileId = 1,
+            DeleteServerFiles = true
+        });
+
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Files.Single().Status).IsEqualTo(TvUploadStatus.Imported);
+        await Assert.That(File.Exists(serverFile)).IsFalse();
+    }
 }

@@ -1,6 +1,6 @@
-# Movies, TV, anime and local uploads
+# Movies, TV, anime and local imports
 
-Find something to watch, request missing titles and add video files you already own.
+Find something to watch, request missing titles and import video files you already own.
 
 ## Discovery versus library
 
@@ -26,7 +26,7 @@ Monitoring means asking the library service to look for missing or improved file
 
 An interactive search lets you inspect individual releases, the downloadable versions of a title. Rejected releases are hidden by default; read rejection reasons before overriding a choice.
 
-For a library using only local files, an administrator can set `services.tv.search.enabled: false`. This hides search and retry actions but keeps upload available. It does not make your existing library disappear.
+For a library using only local files, an administrator can set `services.tv.search.enabled: false`. This hides search and retry actions but keeps import available. It does not make your existing library disappear.
 
 ## Quality profiles
 
@@ -36,21 +36,24 @@ Higher resolution is not always better: bitrate, the amount of video data per se
 
 Administrators manage profiles in Configuration under `qualityProfiles.profiles` and bitrate floors under `qualityProfiles.minimumBitratesMbps`. Setting a bitrate tier to zero leaves it unmanaged. Back up before changing the profile list: profiles removed from it can be removed from the library services too. Changes to an existing profile may not update that profile in those services; check there if the results do not match your settings.
 
-## Upload a known title
+## Import a known title
 
-You need an administrator account, a supported video file and enough free space for a temporary copy and the imported file. An import adds a file to the organised library; it is separate from uploading the bytes.
+You need an administrator account and a supported video file. An import adds a file to the organised library.
 
-1. Open the matching title in Discover and choose Upload beside Add to Library, or open the title already in your library.
-2. In the library, movie details offer Upload; series details offer Upload episodes; an episode menu offers Upload file.
-3. Choose the video files and any separate subtitle files in the same batch.
-4. Review the target and episode mapping, then confirm the import.
-5. Wait for the imported file to appear in the library and player.
+1. Open the matching title in Discover and choose Import beside Add to Library, or open the title already in your library.
+2. In the library, movie details offer Import; series details offer Import season episodes; an episode menu offers Import file.
+3. Pick where the file comes from:
+   - This device uploads files from your phone, tablet or computer. You need enough free space on the server for a temporary copy and the imported file.
+   - Server downloads opens a file explorer over the downloads drive. Use it to import something already on the server, such as a download that failed to import automatically. Navigate with the breadcrumb, filter by name and select one or more files; you can gather files from several folders before importing.
+4. Choose the video files and any separate subtitle files in the same batch.
+5. Review the target and episode mapping, then confirm the import.
+6. Wait for the imported file to appear in the library and player.
 
-Arrk copies uploads into their final library folders. Successful temporary copies are normally deleted afterwards; failed copies can remain for retry until the configured retention period expires. Administrators can adjust limits under `services.tv.uploads` if needed.
+Arrk copies imports into their final library folders. A device upload's temporary copy is normally deleted afterwards; failed copies can remain for retry until the configured retention period expires. A file picked from the server stays where it was by default, so a torrent can keep seeding and expire on its own; turn on "Delete the server copy" before importing if you want it removed once the import succeeds. Administrators can adjust limits under `services.tv.uploads` if needed.
 
 ## Auto-detect and correct a match
 
-Use auto-detect upload on a library page when you do not want to select a title first. Arrk suggests a match and shows a score, alternatives and season/episode mapping. The score is a hint, not proof that the match is right.
+Use auto-detect import on a library page when you do not want to select a title first. Arrk suggests a match and shows a score, alternatives and season/episode mapping. The score is a hint, not proof that the match is right.
 
 1. Check the title and year, especially for remakes with the same name.
 2. Review every episode mapping, particularly for anime using continuous episode numbers.
@@ -69,4 +72,4 @@ A completed transfer still needs to be imported and then discovered by Jellyfin,
 3. Confirm the library title actually has a file, not just an entry.
 4. Allow time for Jellyfin to refresh, then try playback again.
 
-If import fails, check disk space, folder permissions and the file's match before downloading another copy. Administrators can inspect the underlying library service for more detailed import errors.
+If import fails, check disk space, folder permissions and the file's match before downloading another copy. An administrator can also import the file manually through Server downloads in the import dialog. Administrators can inspect the underlying library service for more detailed import errors.
