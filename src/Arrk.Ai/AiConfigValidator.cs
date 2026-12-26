@@ -11,6 +11,8 @@ public class AiConfigValidator : AbstractValidator<AiConfig>
     public AiConfigValidator()
     {
         RuleFor(x => x.TimeoutSeconds).InclusiveBetween(1, 3600);
+        RuleFor(x => x.ReasoningEffort).Must(BeBlankOrKnownReasoningEffort)
+            .WithMessage("Reasoning effort must be blank, none, low, medium, high or extraHigh");
         RuleFor(x => x.Features.ReleaseRanking.Mode).Must(AiRankingModes.IsKnown)
             .WithMessage($"Release ranking mode must be one of: {string.Join(", ", AiRankingModes.All)}");
         RuleFor(x => x.Features.ReleaseRanking.MaxCandidates).InclusiveBetween(1, 50);
@@ -88,8 +90,22 @@ public class AiConfigValidator : AbstractValidator<AiConfig>
         return keys.Contains(defaultKey);
     }
 
-    static bool BeBlankOrAbsoluteHttpUrl(string? value) =>
-        string.IsNullOrWhiteSpace(value)
-        || (Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
-            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps));
+    static bool BeBlankOrKnownReasoningEffort(string? value) =>
+        AiConfig.TryParseReasoningEffort(value, out _);
+
+    static bool BeBlankOrAbsoluteHttpUrl(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return true;
+        if (!HasCleanUrlText(value))
+            return false;
+
+        return Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+    }
+
+    // Uri.TryCreate accepts quotes and surrounding whitespace by escaping or ignoring them, so a
+    // pasted "https://host/v1/" with a stray quote would otherwise become a silent wrong endpoint.
+    internal static bool HasCleanUrlText(string value) =>
+        value == value.Trim() && !value.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'');
 }

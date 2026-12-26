@@ -113,6 +113,28 @@ public class AiServiceTests
     }
 
     [Test]
+    public async Task Ask_PassesConfiguredReasoningEffort()
+    {
+        FakeHttpMessageHandler transport = new();
+        transport.Fallback = (_, _) => Task.FromResult(FakeHttpMessageHandler.JsonResponse("""
+            { "id":"x","object":"chat.completion","created":1,"model":"m",
+              "choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}] }
+            """));
+        AiConfig config = new()
+        {
+            Enabled = true,
+            Provider = AiProviders.Ollama,
+            Models = new AiModelsConfig { Medium = "m" },
+            ReasoningEffort = "low"
+        };
+
+        AiService service = Build(config, transport);
+        await service.AskAsync("hello");
+
+        await Assert.That(transport.Requests[0].Body).Contains("\"reasoning_effort\":\"low\"");
+    }
+
+    [Test]
     public async Task Ask_BlankPrompt_DoesNotCallTheProvider()
     {
         FakeHttpMessageHandler transport = new();

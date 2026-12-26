@@ -138,9 +138,10 @@ public class AiModelTierTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Assistant_UsesMedium_AndRateLimitsFallBackToLow(bool rateLimit)
+    [Arguments(0)]
+    [Arguments(429)]
+    [Arguments(503)]
+    public async Task Assistant_UsesMedium_AndTransientFailuresFallBackToLow(int failStatus)
     {
         using AssistantTestHost host = new(Config());
         FakeHttpMessageHandler transport = new();
@@ -148,10 +149,10 @@ public class AiModelTierTests
         {
             using JsonDocument body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
             string? model = body.RootElement.GetProperty("model").GetString();
-            if (rateLimit && model != "low-model")
+            if (failStatus != 0 && model != "low-model")
                 return FakeHttpMessageHandler.JsonResponse(
-                    """{"error":{"message":"rate limited","type":"rate_limit_error"}}""",
-                    HttpStatusCode.TooManyRequests);
+                    """{"error":{"message":"try later","type":"server_error"}}""",
+                    (HttpStatusCode)failStatus);
 
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -182,7 +183,7 @@ public class AiModelTierTests
         using JsonDocument first = JsonDocument.Parse(transport.Requests[0].Body);
         await Assert.That(first.RootElement.GetProperty("model").GetString()).IsEqualTo("medium-model");
         using JsonDocument last = JsonDocument.Parse(transport.Requests[^1].Body);
-        string expected = rateLimit ? "low-model" : "medium-model";
+        string expected = failStatus != 0 ? "low-model" : "medium-model";
         await Assert.That(last.RootElement.GetProperty("model").GetString()).IsEqualTo(expected);
         IReadOnlyList<AiUsageRecord> records = await host.Usage.GetRecentAsync();
         await Assert.That(records.Single().Model).IsEqualTo(expected);

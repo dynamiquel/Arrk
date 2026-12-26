@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.AI;
+using AiReasoningEffort = Microsoft.Extensions.AI.ReasoningEffort;
 
 namespace Arrk.Ai;
 
@@ -43,6 +45,10 @@ public class AiConfig
     [Display(Name = "Timeout (seconds)")]
     public int TimeoutSeconds { get; set; } = 60;
 
+    [Description("Optional reasoning effort for reasoning-capable models: none, low, medium, high or extraHigh. Lower effort answers faster and spends fewer reasoning tokens. Leave blank for the provider default; set low when a thinking model stalls or feels slow.")]
+    [Display(Name = "Reasoning effort")]
+    public string ReasoningEffort { get; set; } = "";
+
     [Description("Optional system prompt prepended to every AI request. Leave blank for none.")]
     [Display(Name = "System prompt")]
     public string SystemPrompt { get; set; } = "";
@@ -58,6 +64,58 @@ public class AiConfig
     public AiPersonasConfig Personas { get; set; } = new();
 
     public McpConfig Mcp { get; set; } = new();
+
+    /// <summary>
+    /// Parses <see cref="ReasoningEffort"/> into the provider-neutral option. Blank means leave the
+    /// provider's own default in place; unknown values are rejected by the validator.
+    /// </summary>
+    public AiReasoningEffort? ResolveReasoningEffort() =>
+        TryParseReasoningEffort(ReasoningEffort, out ReasoningEffort? effort) ? effort : null;
+
+    public static bool TryParseReasoningEffort(string? value, out AiReasoningEffort? effort)
+    {
+        effort = null;
+        string text = (value ?? "").Trim();
+        if (text.Length == 0)
+            return true;
+
+        if (string.Equals(text, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            effort = AiReasoningEffort.None;
+            return true;
+        }
+        if (string.Equals(text, "low", StringComparison.OrdinalIgnoreCase))
+        {
+            effort = AiReasoningEffort.Low;
+            return true;
+        }
+        if (string.Equals(text, "medium", StringComparison.OrdinalIgnoreCase))
+        {
+            effort = AiReasoningEffort.Medium;
+            return true;
+        }
+        if (string.Equals(text, "high", StringComparison.OrdinalIgnoreCase))
+        {
+            effort = AiReasoningEffort.High;
+            return true;
+        }
+        if (string.Equals(text, "extraHigh", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(text, "extra-high", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(text, "extra_high", StringComparison.OrdinalIgnoreCase))
+        {
+            effort = AiReasoningEffort.ExtraHigh;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Applies the configured reasoning effort to a request when one is set.</summary>
+    public void ApplyReasoning(ChatOptions options)
+    {
+        AiReasoningEffort? effort = ResolveReasoningEffort();
+        if (effort is not null)
+            options.Reasoning = new ReasoningOptions { Effort = effort.Value };
+    }
 
     /// <summary>The balanced model used by the assistant.</summary>
     public string ResolveMediumModel() => Models.Medium.Trim();

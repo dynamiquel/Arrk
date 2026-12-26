@@ -126,7 +126,9 @@ public sealed class AiService : IDisposable
         long started = Stopwatch.GetTimestamp();
         try
         {
-            ChatResponse response = await client.GetResponseAsync(Messages(prompt), cancellationToken: ct);
+            ChatOptions options = new();
+            _config.ApplyReasoning(options);
+            ChatResponse response = await client.GetResponseAsync(Messages(prompt), options, ct);
             string? text = response.Text;
             await RecordAsync(feature, operation, role, response.Usage, started, true, false, userId, null, prompt, text, ct);
             return text;
@@ -164,6 +166,7 @@ public sealed class AiService : IDisposable
         try
         {
             ChatOptions options = new() { ResponseFormat = ChatResponseFormat.Json };
+            _config.ApplyReasoning(options);
             ChatResponse response = await client.GetResponseAsync(Messages(prompt), options, ct);
             string? text = response.Text;
             T? parsed = AiJson.TryParse<T>(text);

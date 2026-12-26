@@ -94,7 +94,8 @@ public sealed class AiClientFactory(ILogger<AiClientFactory> logger, HttpMessage
 
         if (!string.IsNullOrWhiteSpace(config.BaseUrl))
         {
-            if (!Uri.TryCreate(config.BaseUrl, UriKind.Absolute, out Uri? parsed)
+            if (!AiConfigValidator.HasCleanUrlText(config.BaseUrl)
+                || !Uri.TryCreate(config.BaseUrl, UriKind.Absolute, out Uri? parsed)
                 || (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps))
             {
                 logger.LogWarning("AI base URL '{BaseUrl}' is not a valid absolute http(s) URL; AI features stay off",

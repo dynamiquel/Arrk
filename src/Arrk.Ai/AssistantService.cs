@@ -255,8 +255,8 @@ public sealed class AssistantService
             yield break;
         }
 
-        // A provider can rate-limit one model while another configured model still answers. Retry
-        // once on the low profile rather than failing the whole question.
+        // A provider can rate-limit or overload one model while another configured model still
+        // answers. Retry once on the low profile rather than failing the whole question.
         IChatClient? fallback = testClient is null && !ReferenceEquals(ai.LowClient, client)
             ? ai.LowClient
             : null;
@@ -297,6 +297,7 @@ public sealed class AssistantService
                 ToolMode = offerTools ? ChatToolMode.Auto : ChatToolMode.None,
                 MaxOutputTokens = Math.Clamp(ai.Config.Features.Assistant.MaxOutputTokens, 128, 8192)
             };
+            ai.Config.ApplyReasoning(options);
 
             List<ChatMessage> messages = [system, .. history, question];
             if (toolResults.Count > 0)
@@ -356,7 +357,7 @@ public sealed class AssistantService
 
             if (failure is not null)
             {
-                if (failure is ClientResultException { Status: 429 } && !usingFallback && fallback is not null)
+                if (!usingFallback && fallback is not null && IsTransientProviderFailure(failure))
                 {
                     usingFallback = true;
                     failure = null;
@@ -590,12 +591,33 @@ public sealed class AssistantService
         return text.Length <= 200 ? text : text[..199] + "…";
     }
 
+    static bool IsTransientProviderFailure(Exception ex)
+    {
+        if (ex is AggregateException aggregate)
+            return aggregate.Flatten().InnerExceptions.Any(IsTransientProviderFailure);
+        return ex is ClientResultException result
+            && (result.Status == 429 || result.Status is 500 or 502 or 503 or 504);
+    }
+
     /// <summary>
     /// Turns a provider exception into something a user can act on. The raw exception stays in the
     /// server log; the overlay shows the status and the one config field to check.
     /// </summary>
     public static string Describe(Exception ex)
     {
+        if (ex is AggregateException aggregate)
+        {
+            Exception? inner = aggregate.Flatten().InnerExceptions.FirstOrDefault();
+            if (inner is not null)
+                ex = inner;
+        }
+
+        if (ex is TaskCanceledException or TimeoutException)
+        {
+            return "The AI provider timed out before answering. Try again, choose a faster model, " +
+                   "or raise ai.timeoutSeconds in Configuration → AI.";
+        }
+
         if (ex is ClientResultException result)
         {
             return result.Status switch
@@ -603,8 +625,10 @@ public sealed class AssistantService
                 429 => "The AI provider is rate-limiting this key (429 Too Many Requests). Wait a minute, " +
                        "or check the provider's quota and plan for the configured model.",
                 401 or 403 => $"The provider rejected the API key ({result.Status}). Check ai.apiKey in Configuration → AI.",
-                404 => "The configured model was not found (404). Check ai.models in Configuration → AI.",
+                404 => "The configured model or endpoint was not found (404). Check ai.models and ai.baseUrl in Configuration → AI.",
                 400 => "The provider rejected the request (400). Check the model name and the endpoint in Configuration → AI.",
+                500 or 502 or 503 or 504 => $"The AI provider is temporarily overloaded or unavailable ({result.Status}). " +
+                     "Try again in a moment, or choose a faster, less busy model in Configuration → AI.",
                 _ => $"The AI provider returned an error ({(result.Status > 0 ? result.Status : "unknown")}). " +
                      "Check the provider and model in Configuration → AI."
             };
