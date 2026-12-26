@@ -32,11 +32,12 @@ public class DownloadEventHandler : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// Which arr service a removed torrent belongs to, based on its category/labels. Arrk-owned
+    /// Which arr service a torrent belongs to, based on its category/labels. Arrk-owned
     /// music grabs (labelled <c>stackarr-*</c>) are excluded here: they never go through an arr, so
     /// the music resolver re-acquires them instead. An unknown category is tried against both arrs.
+    /// Shared by the torrent-cleanup pipeline and the download import recovery monitor.
     /// </summary>
-    static IEnumerable<string> ResolveTargets(string category, IReadOnlyList<string>? labels)
+    internal static IEnumerable<string> ResolveTargets(string category, IReadOnlyList<string>? labels)
     {
         if (labels is not null
             && labels.Any(l => l.StartsWith("stackarr-", StringComparison.OrdinalIgnoreCase)))

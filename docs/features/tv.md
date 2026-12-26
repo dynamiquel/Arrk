@@ -61,6 +61,7 @@ defaults to `$media/tv`.
 | `ProwlarrAppSyncJob` | 30s + config change | Registers Radarr and Sonarr in Prowlarr |
 | `FailedDownloadHandlingSyncJob` | 30s + config change | Keeps `autoRedownloadFailed` in sync |
 | `MediaImportMonitorJob` | 1 min | Emits import notifications |
+| `DownloadImportRecoveryJob` | 1 min | Re-imports completed downloads the arrs refuse to re-import |
 | `MissingContentSearchJob` | Hourly | Searches monitored missing movies/episodes |
 | `TorrentCleanupJob` | 1 min | Processes failed-torrent cleanup rows |
 
@@ -132,6 +133,23 @@ the supported video containers plus optional sidecar subtitles. See
 4. Library pages poll the arrs (10s movies, 15s shows) for status and watch state.
 
 On first run the monitor looks back two hours only, so an existing library is not replayed.
+
+### Re-importing a deleted download
+
+The arrs key their download history by torrent hash. When an episode or movie file is deleted after
+it was imported, that history still marks the hash as imported, so grabbing the same release again
+produces a download the arr instantly treats as already imported: it never appears in the arr queue
+(no progress on the Arrk pages) and is never imported when it completes.
+
+`DownloadImportRecoveryService` closes that hole. Every minute it finds fully downloaded torrents
+that are **not** in the arr queue, **do** have arr history (so they belong to Radarr or Sonarr),
+and map to episodes or a movie whose file is missing, then runs the arr's own `ManualImport`
+command over the torrent's folder in copy mode - the one arr-native way to re-import. Imports
+happen per file, so an episode that kept its file is never overwritten, suggestions the arr
+rejects are left alone, and a download that keeps failing is retried at most three times per
+process. The download copy stays in place so seeding continues; the seeding and storage cleanup
+jobs reclaim it later. Unknown torrents without arr history are untouched: the arrs' own
+completed-download handling owns those.
 
 ## Deletion and failed downloads
 

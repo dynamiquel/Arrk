@@ -3,6 +3,7 @@ using Arrk.Core.Enums;
 using Arrk.Core.Lifecycle;
 using Arrk.Core.Models;
 using Arrk.Core.Playback;
+using Arrk.Tvarr.Clients;
 using Arrk.Tvarr.Services;
 
 namespace Arrk.Tvarr.Services;
@@ -12,6 +13,12 @@ namespace Arrk.Tvarr.Services;
 /// TV, so one unwatched season can be reclaimed without touching the rest of the show. The lifecycle
 /// module only sees this contract, so TV remains an optional provider.
 /// </summary>
+/// <remarks>
+/// An item's <see cref="ManagedMediaItem.AddedAt"/> is when its files actually arrived (the newest
+/// episode/movie file date), never the date the series or movie was added to the arr. A show added
+/// months before it airs must not look "not consumed for months" the moment its first episode
+/// imports, or the cleanup job would delete brand-new content.
+/// </remarks>
 public sealed class TvManagedMediaProvider(
     RadarrService radarr,
     SonarrService sonarr,
@@ -54,7 +61,7 @@ public sealed class TvManagedMediaProvider(
                 movie.Year > 0 ? movie.Year.ToString() : null,
                 movie.PosterUrl,
                 movie.SizeOnDisk,
-                NormalizeAdded(movie.Added),
+                NormalizeAdded(movie.File?.DateAdded, movie.Added),
                 kept,
                 kept ? "Bookmarked" : null,
                 movie.Id.ToString()));
@@ -78,9 +85,35 @@ public sealed class TvManagedMediaProvider(
                 continue;
 
             bool kept = bookmarked.Contains(seriesKey);
+
+            // Staleness starts when files arrived, so read the newest episode-file date per
+            // season. Falls back to the series add date only when the arr offers no file dates.
+            Dictionary<int, DateTime> fileAddedBySeason = [];
+            if (show.SizeOnDisk is > 0)
+            {
+                try
+                {
+                    List<EpisodeFileDto> files = await sonarr.GetEpisodeFiles(show.Id, ct);
+                    foreach (IGrouping<int, EpisodeFileDto> group in files
+                                 .Where(f => f.DateAdded != default)
+                                 .GroupBy(f => f.SeasonNumber))
+                    {
+                        fileAddedBySeason[group.Key] = group.Max(f => f.DateAdded);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.LogDebug(ex, "Could not read episode files for series {Title} staleness", show.Title);
+                }
+            }
+
             List<SeasonCandidate> seasons = show.Seasons
                 .Where(s => s.SeasonNumber > 0 && s.SizeOnDisk > 0)
-                .Select(s => new SeasonCandidate(s.SeasonNumber, s.SizeOnDisk, s.DownloadedEpisodeCount))
+                .Select(s => new SeasonCandidate(
+                    s.SeasonNumber,
+                    s.SizeOnDisk,
+                    s.DownloadedEpisodeCount,
+                    SeasonAdded(show, s.SeasonNumber, fileAddedBySeason)))
                 .ToList();
 
             // Older Sonarr responses can omit per-season statistics. Fall back to the episode
@@ -96,7 +129,8 @@ public sealed class TvManagedMediaProvider(
                         .Select(g => new SeasonCandidate(
                             g.Key,
                             g.Sum(e => e.File?.SizeBytes ?? 0),
-                            g.Count()))
+                            g.Count(),
+                            SeasonAdded(show, g.Select(e => e.File?.DateAdded))))
                         .Where(s => s.SizeOnDisk > 0)
                         .ToList();
                 }
@@ -117,7 +151,7 @@ public sealed class TvManagedMediaProvider(
                     $"Season {season.SeasonNumber} · {season.EpisodeCount} episode{(season.EpisodeCount == 1 ? "" : "s")}",
                     show.PosterUrl,
                     season.SizeOnDisk,
-                    NormalizeAdded(show.Added),
+                    season.AddedAt,
                     kept,
                     kept ? "Bookmarked" : null,
                     $"{show.Id}:{season.SeasonNumber}",
@@ -171,8 +205,35 @@ public sealed class TvManagedMediaProvider(
         }
     }
 
-    static DateTime NormalizeAdded(DateTime added) =>
-        added == default ? DateTime.UtcNow.AddDays(-1) : added.ToUniversalTime();
+    /// <summary>
+    /// Picks a non-default date in UTC. With no usable date at all an item counts as added
+    /// yesterday, which fails safe: unknown ages are never stale.
+    /// </summary>
+    static DateTime NormalizeAdded(DateTime? added, DateTime fallback = default) =>
+        added is { } value && value != default ? value.ToUniversalTime()
+            : fallback != default ? fallback.ToUniversalTime()
+            : DateTime.UtcNow.AddDays(-1);
 
-    sealed record SeasonCandidate(int SeasonNumber, long SizeOnDisk, int EpisodeCount);
+    /// <summary>
+    /// A season's baseline: the newest date its files arrived when the arr reports one, otherwise
+    /// the series add date. A season that just imported must start its staleness clock at zero.
+    /// </summary>
+    static DateTime SeasonAdded(TvSeries show, int seasonNumber, Dictionary<int, DateTime> fileAddedBySeason) =>
+        fileAddedBySeason.TryGetValue(seasonNumber, out DateTime fileAdded)
+            ? NormalizeAdded(fileAdded, show.Added)
+            : NormalizeAdded(show.Added);
+
+    static DateTime SeasonAdded(TvSeries show, IEnumerable<DateTime?> fileDates)
+    {
+        DateTime newest = default;
+        foreach (DateTime? date in fileDates)
+        {
+            if (date is { } added && added != default && added > newest)
+                newest = added;
+        }
+
+        return NormalizeAdded(newest, show.Added);
+    }
+
+    sealed record SeasonCandidate(int SeasonNumber, long SizeOnDisk, int EpisodeCount, DateTime AddedAt);
 }

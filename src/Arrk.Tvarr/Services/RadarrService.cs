@@ -234,6 +234,15 @@ public partial class RadarrService : ArrService, IMovieLibrary, IMovieLibraryWri
     }
 
     /// <summary>
+    /// Radarr history for one download id (torrent hash). History persists after the download
+    /// leaves the client, so it is the reliable way to map a torrent back to its movie.
+    /// </summary>
+    public async Task<List<HistoryDto>> GetHistoryByDownloadId(string downloadId, CancellationToken ct = default)
+    {
+        return await _client.GetHistoryByDownloadId(downloadId, ct);
+    }
+
+    /// <summary>
     /// Switches a movie to another quality profile (the assistant's "upgrade to 4K" action) and asks
     /// Radarr to search for a better release. Radarr keeps the existing file until the upgrade
     /// imports, so this never loses the current copy.
