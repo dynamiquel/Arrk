@@ -120,13 +120,16 @@ ambiguous.
 
 ## Local import
 
-Administrators can add files they already own without an indexer. Uploads are staged under
-`$downloads/arrk-uploads` and handed to Radarr/Sonarr with `ManualImport` in copy mode, so the
-arr still chooses the final path, quality and metadata. Discovery offers **Upload** beside
-**Add to Library**; movie, season and episode dialogs offer upload; the library pages offer
-auto-detect upload with a scored match confirmation. Local import is admin-only and accepts only
-the supported video containers plus optional sidecar subtitles. See
-[`local-import.md`](local-import.md).
+Administrators can add files they already own without an indexer. The import dialog offers two
+sources: **This device** uploads from a phone, tablet or computer into a staging folder under
+`$downloads/stackarr-uploads`, and **Server downloads** browses the downloads drive and imports a
+file in place — for example a download that failed to import automatically. Either way the file is
+handed to Radarr/Sonarr with `ManualImport` in copy mode, so the arr still chooses the final path,
+quality and metadata. Discovery offers **Import** beside **Add to Library**; movie, season and
+episode dialogs offer import; the library pages offer auto-detect import with a scored match
+confirmation. Local import is admin-only and accepts only the supported video containers plus
+optional sidecar subtitles. Server files stay in downloads by default; an explicit switch deletes
+them after a successful import. See [`local-import.md`](local-import.md).
 
 ## Download and import lifecycle
 

@@ -138,6 +138,7 @@ public class TvModule : IArrkModule
             });
         });
         services.AddSingleton<MediaInfoService>();
+        services.AddSingleton<TvServerFileService>();
         services.AddSingleton<TvUploadStore>();
         services.AddSingleton<TvImportAiMatcher>();
         services.AddSingleton<TvImportService>();

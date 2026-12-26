@@ -42,9 +42,15 @@ public sealed class TvImportService(
     {
         List<TvUploadRecord> records = await store.GetBatchAsync(batchId, ct);
         if (records.Count == 0)
-            throw new TvUploadException("No uploaded files were found for this batch.");
+            throw new TvUploadException("No files were found for this import batch.");
 
-        string folder = store.GetContainerFolder(batchId);
+        List<TvUploadRecord> videos = [.. records.Where(record => TvUploadFormats.IsVideo(record.FileName))];
+        bool hasVideo = videos.Count > 0;
+
+        // A batch can mix folders: device uploads live in the staging folder while server picks
+        // stay where the user found them. The arrs scan one folder per call, so ask each parent.
+        List<string> folders = ImportFolders(videos);
+
         List<TvImportFileAnalysis> files = [];
         List<string> warnings = [];
 
@@ -53,18 +59,18 @@ public sealed class TvImportService(
 
         bool wantsMovie = context.MediaType is "" or "auto" or "movie";
         bool wantsTv = context.MediaType is "" or "auto" or "tv";
-        bool hasVideo = records.Any(record => TvUploadFormats.IsVideo(record.FileName));
 
         if (hasVideo && wantsMovie)
         {
             try
             {
-                radarrSuggestions = await radarrClient.GetManualImport(folder, filterExistingFiles: false, ct);
+                foreach (string folder in folders)
+                    radarrSuggestions.AddRange(await radarrClient.GetManualImport(folder, filterExistingFiles: false, ct));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogDebug(ex, "Radarr could not read the upload staging folder");
-                warnings.Add("Arrk could not read the uploaded files. You can still search for the title manually.");
+                logger.LogDebug(ex, "Radarr could not read the import folder(s)");
+                warnings.Add("Arrk could not read the files. You can still search for the title manually.");
             }
         }
 
@@ -72,12 +78,13 @@ public sealed class TvImportService(
         {
             try
             {
-                sonarrSuggestions = await sonarrClient.GetManualImport(folder, filterExistingFiles: false, ct);
+                foreach (string folder in folders)
+                    sonarrSuggestions.AddRange(await sonarrClient.GetManualImport(folder, filterExistingFiles: false, ct));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogDebug(ex, "Sonarr could not read the upload staging folder");
-                warnings.Add("Arrk could not read the uploaded files. You can still search for the title manually.");
+                logger.LogDebug(ex, "Sonarr could not read the import folder(s)");
+                warnings.Add("Arrk could not read the files. You can still search for the title manually.");
             }
         }
 
@@ -105,7 +112,7 @@ public sealed class TvImportService(
             ?? TvImportFilename.Parse("upload.mkv");
 
         if (!hasVideo)
-            warnings.Add("No video file was uploaded. Add a movie or episode file to import.");
+            warnings.Add("No video file was added. Add a movie or episode file to import.");
 
         TvImportCandidate? target = null;
         if (!context.AutoDetect)
@@ -157,7 +164,7 @@ public sealed class TvImportService(
     {
         List<TvUploadRecord> records = await store.GetBatchAsync(request.BatchId, ct);
         if (records.Count == 0)
-            throw new TvUploadException("No uploaded files were found for this batch.");
+            throw new TvUploadException("No files were found for this import batch.");
 
         bool isTv = string.Equals(request.MediaType, "tv", StringComparison.OrdinalIgnoreCase)
             || (request.TvdbId > 0 && request.TmdbId == 0);
@@ -510,7 +517,7 @@ public sealed class TvImportService(
         if (videos.Count == 0)
             throw new TvUploadException("Add one video file to import a movie.");
         if (videos.Count > 1)
-            throw new TvUploadException("A movie upload takes exactly one video file.");
+            throw new TvUploadException("A movie import takes exactly one video file.");
 
         TvUploadRecord video = videos[0];
         MovieDto movie = await EnsureMovieAsync(request, ct);
@@ -519,7 +526,7 @@ public sealed class TvImportService(
             throw new TvUploadException(
                 $"{movie.Title} already has a file. Enable \"Replace existing file\" to upload over it.");
 
-        List<ManualImportResourceDto> suggestions = await SafeGetRadarrSuggestionsAsync(request.BatchId, ct);
+        List<ManualImportResourceDto> suggestions = await SafeGetRadarrSuggestionsAsync(videos, ct);
         ManualImportResourceDto suggestion = suggestions.FirstOrDefault(
             item => string.Equals(item.Path, video.ContainerPath, StringComparison.Ordinal)) ?? new();
 
@@ -581,7 +588,7 @@ public sealed class TvImportService(
         video.Status = TvUploadStatus.Imported;
         await store.UpdateAsync(video, ct);
 
-        await FinishAsync(records, results, ct);
+        await FinishAsync(records, results, request.DeleteServerFiles, ct);
 
         if (refreshed.HasFile)
             await bus.Publish(new MediaImportedEvent(
@@ -652,17 +659,24 @@ public sealed class TvImportService(
         }
     }
 
-    async Task<List<ManualImportResourceDto>> SafeGetRadarrSuggestionsAsync(string batchId, CancellationToken ct)
+    async Task<List<ManualImportResourceDto>> SafeGetRadarrSuggestionsAsync(
+        List<TvUploadRecord> videos,
+        CancellationToken ct)
     {
-        try
+        List<ManualImportResourceDto> suggestions = [];
+        foreach (string folder in ImportFolders(videos))
         {
-            return await radarrClient.GetManualImport(store.GetContainerFolder(batchId), filterExistingFiles: false, ct);
+            try
+            {
+                suggestions.AddRange(await radarrClient.GetManualImport(folder, filterExistingFiles: false, ct));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogDebug(ex, "Radarr could not read the import folder {Folder}", folder);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogDebug(ex, "Radarr could not read the upload staging folder");
-            return [];
-        }
+
+        return suggestions;
     }
 
     //  Episode import
@@ -687,7 +701,7 @@ public sealed class TvImportService(
             .GroupBy(episode => episode.Id)
             .ToDictionary(group => group.Key, group => group.First());
 
-        List<ManualImportResourceDto> suggestions = await SafeGetSonarrSuggestionsAsync(request.BatchId, ct);
+        List<ManualImportResourceDto> suggestions = await SafeGetSonarrSuggestionsAsync(videos, ct);
         Dictionary<string, ManualImportResourceDto> suggestionByPath = suggestions
             .Where(item => !string.IsNullOrWhiteSpace(item.Path))
             .GroupBy(item => item.Path)
@@ -786,7 +800,7 @@ public sealed class TvImportService(
                 record.EpisodeNumber,
                 "unknown")).ToList();
 
-            await FinishAsync(records, noFiles, ct);
+            await FinishAsync(records, noFiles, request.DeleteServerFiles, ct);
             return new TvImportResult(request.BatchId, false, message, 0, series.Id, noFiles);
         }
 
@@ -914,7 +928,7 @@ public sealed class TvImportService(
             }
         }
 
-        await FinishAsync(records, results, ct);
+        await FinishAsync(records, results, request.DeleteServerFiles, ct);
 
         if (imported.Count > 0)
             await bus.Publish(new MediaImportedEvent(
@@ -1067,7 +1081,7 @@ public sealed class TvImportService(
         }
 
         failure = string.IsNullOrEmpty(parsed.EpisodeLabel)
-            ? "Could not work out the season and episode from the file name. Choose the episode in the upload dialog."
+            ? "Could not work out the season and episode from the file name. Choose the episode in the import dialog."
             : $"That episode ({parsed.EpisodeLabel}) is not in this show yet.";
         return [];
     }
@@ -1127,17 +1141,44 @@ public sealed class TvImportService(
         }
     }
 
-    async Task<List<ManualImportResourceDto>> SafeGetSonarrSuggestionsAsync(string batchId, CancellationToken ct)
+    async Task<List<ManualImportResourceDto>> SafeGetSonarrSuggestionsAsync(
+        List<TvUploadRecord> videos,
+        CancellationToken ct)
     {
-        try
+        List<ManualImportResourceDto> suggestions = [];
+        foreach (string folder in ImportFolders(videos))
         {
-            return await sonarrClient.GetManualImport(store.GetContainerFolder(batchId), filterExistingFiles: false, ct);
+            try
+            {
+                suggestions.AddRange(await sonarrClient.GetManualImport(folder, filterExistingFiles: false, ct));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogDebug(ex, "Sonarr could not read the import folder {Folder}", folder);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogDebug(ex, "Sonarr could not read the upload staging folder");
-            return [];
-        }
+
+        return suggestions;
+    }
+
+    /// <summary>
+    /// The distinct arr-visible folders a batch's videos live in: the staging folder for device
+    /// uploads, or the folder the user picked the file from on the server's downloads drive.
+    /// </summary>
+    static List<string> ImportFolders(IEnumerable<TvUploadRecord> videos)
+    {
+        List<string> folders = [.. videos
+            .Select(video => ParentContainerFolder(video.ContainerPath))
+            .Where(folder => folder is not null)
+            .Select(folder => folder!)
+            .Distinct(StringComparer.Ordinal)];
+        return folders;
+    }
+
+    static string? ParentContainerFolder(string containerPath)
+    {
+        int slash = containerPath.LastIndexOf('/');
+        return slash > 0 ? containerPath[..slash] : null;
     }
 
     //  Command and result plumbing
@@ -1180,6 +1221,7 @@ public sealed class TvImportService(
     async Task FinishAsync(
         List<TvUploadRecord> records,
         List<TvImportFileResult> results,
+        bool deleteServerFiles,
         CancellationToken ct)
     {
         HashSet<long> handled = [.. results.Select(result => result.UploadId)];
@@ -1205,7 +1247,7 @@ public sealed class TvImportService(
             results.Any(result => result.UploadId == record.Id && result.Status == TvUploadStatus.Imported))];
 
         if (imported.Count > 0)
-            store.RemoveImportedFiles(imported);
+            store.RemoveImportedFiles(imported, deleteServerFiles);
     }
 
     async Task MarkFailedAsync(IEnumerable<TvUploadRecord> records, string message, CancellationToken ct)

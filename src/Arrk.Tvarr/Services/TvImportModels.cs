@@ -61,6 +61,14 @@ public sealed class TvImportRequest
     public int QualityProfileId { get; set; }
     public bool ReplaceExisting { get; set; }
     public bool ImportSubtitles { get; set; } = true;
+
+    /// <summary>
+    /// Delete the picked server file from the downloads drive after a successful import. Off by
+    /// default so torrented files keep seeding and expire naturally; device uploads are always
+    /// cleaned up from the staging area regardless of this flag.
+    /// </summary>
+    public bool DeleteServerFiles { get; set; }
+
     public List<TvImportFileMapping> Mappings { get; set; } = [];
 }
 

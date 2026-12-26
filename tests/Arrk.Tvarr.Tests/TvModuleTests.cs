@@ -74,6 +74,7 @@ public class TvModuleTests
         await Assert.That(provider.GetService<RadarrService>()).IsNotNull();
         await Assert.That(provider.GetService<SonarrService>()).IsNotNull();
         await Assert.That(provider.GetService<TorrentCleanupJob>()).IsNotNull();
+        await Assert.That(provider.GetService<TvServerFileService>()).IsNotNull();
         await Assert.That(services.Any(descriptor => descriptor.ServiceType == typeof(TvUploadStore))).IsTrue();
         await Assert.That(services.Any(descriptor => descriptor.ServiceType == typeof(TvImportService))).IsTrue();
         await Assert.That(provider.GetServices<IModuleEntityConfiguration>())

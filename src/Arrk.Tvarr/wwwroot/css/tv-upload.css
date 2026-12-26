@@ -1,4 +1,4 @@
-/* Local media upload dialog. Reuses the shared token palette so it reads as a first-party surface. */
+/* Local media import dialog. Reuses the shared token palette so it reads as a first-party surface. */
 
 .st-upload-dialog {
     padding: var(--st-space-md) var(--st-space-lg) var(--st-space-lg);
@@ -16,38 +16,192 @@
     display: none;
 }
 
-.st-upload-drop {
+/* Source chooser: one card per way to bring media in (device, server, and later FTP/NAS). */
+.st-upload-sources {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--st-space-sm);
+}
+
+@media (max-width: 640px) {
+    .st-upload-sources {
+        grid-template-columns: 1fr;
+    }
+}
+
+.st-upload-source {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--st-space-sm);
-    width: 100%;
-    min-height: 152px;
-    padding: var(--st-space-lg);
+    align-items: flex-start;
+    gap: 6px;
+    padding: var(--st-space-md);
     border: 1.5px dashed var(--st-border-strong, rgba(255, 255, 255, 0.18));
     border-radius: var(--st-radius-lg, 16px);
     background: var(--st-surface-2, rgba(255, 255, 255, 0.03));
-    color: var(--st-text-secondary);
+    color: inherit;
     cursor: pointer;
-    text-align: center;
+    text-align: left;
     transition: border-color 120ms ease, background 120ms ease;
 }
 
-.st-upload-drop:hover {
+.st-upload-source:hover {
     border-color: var(--st-pink, #ff5fa2);
     background: var(--st-surface-3, rgba(255, 255, 255, 0.055));
 }
 
-.st-upload-drop-title {
+.st-upload-source-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-weight: 600;
     color: var(--st-text-primary);
 }
 
-.st-upload-hint {
+.st-upload-source-sub {
     font-size: 0.78rem;
     color: var(--st-text-muted);
     line-height: 1.45;
+}
+
+.st-upload-hint {
+    margin-top: var(--st-space-sm);
+    font-size: 0.78rem;
+    color: var(--st-text-muted);
+    line-height: 1.45;
+}
+
+/* Server downloads browser: breadcrumb, folder rows and the selection tray. */
+.st-upload-browser {
+    display: flex;
+    flex-direction: column;
+    gap: var(--st-space-sm);
+}
+
+.st-upload-browser-head {
+    display: flex;
+    align-items: center;
+    gap: var(--st-space-sm);
+    flex-wrap: wrap;
+}
+
+.st-upload-crumb {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    font-size: 0.82rem;
+    flex-wrap: wrap;
+}
+
+.st-upload-crumb-link {
+    padding: 2px 6px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--st-text-secondary);
+    cursor: pointer;
+}
+
+.st-upload-crumb-link:hover {
+    background: var(--st-surface-3);
+    color: var(--st-text-primary);
+}
+
+.st-upload-crumb-current {
+    padding: 2px 6px;
+    color: var(--st-text-primary);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+}
+
+.st-upload-crumb-sep {
+    color: var(--st-text-muted);
+}
+
+.st-upload-filter {
+    margin-top: 0 !important;
+}
+
+.st-upload-entries {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 320px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.st-upload-entry {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.st-upload-entry:hover {
+    background: var(--st-surface-3);
+}
+
+.st-upload-entry--selected {
+    border-color: var(--st-pink, #ff5fa2);
+    background: color-mix(in srgb, var(--st-pink, #ff5fa2) 10%, transparent);
+}
+
+.st-upload-entry-name {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.85rem;
+}
+
+.st-upload-entry-meta {
+    color: var(--st-text-muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.st-upload-entry-side {
+    color: var(--st-text-muted);
+}
+
+.st-upload-entry--selected .st-upload-entry-side {
+    color: var(--st-pink, #ff5fa2);
+}
+
+.st-upload-empty {
+    padding: var(--st-space-lg) var(--st-space-md);
+    border: 1.5px dashed var(--st-border, rgba(255, 255, 255, 0.10));
+    border-radius: var(--st-radius-md, 12px);
+    color: var(--st-text-muted);
+    font-size: 0.82rem;
+    text-align: center;
+}
+
+.st-upload-tray {
+    display: flex;
+    align-items: center;
+    gap: var(--st-space-sm);
+    padding-top: var(--st-space-sm);
+    border-top: 1px solid var(--st-border, rgba(255, 255, 255, 0.08));
+}
+
+.st-upload-tray-label {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.78rem;
+    color: var(--st-text-secondary);
 }
 
 .st-upload-files {

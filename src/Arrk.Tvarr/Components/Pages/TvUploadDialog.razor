@@ -1,5 +1,6 @@
 @inject TvImportService ImportService
 @inject TvUploadStore UploadStore
+@inject TvServerFileService ServerFiles
 @inject MediaCatalogService Catalog
 @inject SonarrClient SonarrClient
 @inject IJSRuntime JS
@@ -10,7 +11,7 @@
     <DialogContent>
         <DialogCloseButton Class="st-dialog-close--floating" OnClick="CloseAsync" />
         <div class="st-upload-dialog">
-        <StDialogTitle Icon="@Icons.Material.Filled.CloudUpload" Title="@TitleText" />
+        <StDialogTitle Icon="@Icons.Material.Filled.Input" Title="@TitleText" />
 
         @if (!IsAdmin)
         {
@@ -29,14 +30,131 @@
             <input id="st-tv-upload-input" type="file" multiple accept="@TvUploadFormats.Accept"
                    class="st-upload-file-input" @ref="_fileInput" @onchange="OnFileInputChanged" />
 
-            <label class="st-upload-drop" for="st-tv-upload-input" aria-label="Choose local media files">
-                <MudIcon Icon="@Icons.Material.Filled.CloudUpload" Size="Size.Large" />
-                <span class="st-upload-drop-title">Choose a file from your computer</span>
-                <span class="st-upload-hint">
+            @if (_stage is UploadStage.Select)
+            {
+                @* The import sources. Each card is one way to bring media in; future sources
+                   (FTP, NAS) become another card in this grid without touching the flows below. *@
+                <div class="st-upload-sources">
+                    <label class="st-upload-source" for="st-tv-upload-input" aria-label="Upload media files from this device">
+                        <MudIcon Icon="@Icons.Material.Filled.CloudUpload" Size="Size.Large" />
+                        <span class="st-upload-source-title">This device</span>
+                        <span class="st-upload-source-sub">
+                            Upload files from your phone, tablet or computer. They are copied to the server and imported.
+                        </span>
+                    </label>
+                    <button type="button" class="st-upload-source" @onclick="OpenServerBrowserAsync">
+                        <MudIcon Icon="@Icons.Material.Filled.Dns" Size="Size.Large" />
+                        <span class="st-upload-source-title">Server downloads</span>
+                        <span class="st-upload-source-sub">
+                            Pick files already on the server's downloads drive, such as a download that failed to import automatically.
+                        </span>
+                    </button>
+                </div>
+                <div class="st-upload-hint">
                     Video: @TvUploadFormats.SupportedLabel.<br />
                     Optional sidecar subtitles are copied beside the imported file.
-                </span>
-            </label>
+                </div>
+            }
+
+            @if (_stage is UploadStage.Browsing)
+            {
+                <div class="st-upload-browser">
+                    <div class="st-upload-browser-head">
+                        <MudButton Variant="Variant.Text" Color="Color.Default" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.ArrowBack" OnClick="BackToSources">
+                            <span class="st-btn-label">Sources</span>
+                        </MudButton>
+                        <nav class="st-upload-crumb" aria-label="Downloads drive location">
+                            @foreach (ServerCrumb crumb in ServerCrumbs())
+                            {
+                                @if (crumb.Current)
+                                {
+                                    <span class="st-upload-crumb-current">@crumb.Label</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="st-upload-crumb-link"
+                                            @onclick="() => LoadServerFolderAsync(crumb.Path)">@crumb.Label</button>
+                                    <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small" Class="st-upload-crumb-sep" />
+                                }
+                            }
+                        </nav>
+                    </div>
+
+                    <MudTextField T="string" @bind-Value="_serverFilter" Immediate="true" UpdateOnInput="true"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Filter this folder…"
+                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                                  Class="st-upload-filter" />
+
+                    @if (_serverLoading)
+                    {
+                        <div class="st-inline-status">
+                            <MudProgressCircular Size="Size.Small" Indeterminate="true" /> Reading the folder…
+                        </div>
+                    }
+                    else if (!string.IsNullOrEmpty(_serverError))
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true">@_serverError</MudAlert>
+                    }
+                    else if (FilteredServerEntries().Count == 0)
+                    {
+                        <div class="st-upload-empty">
+                            @(string.IsNullOrEmpty(_serverFilter)
+                                ? "No importable files in this folder."
+                                : "Nothing here matches that filter.")
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="st-upload-entries">
+                            @foreach (TvServerEntry entry in FilteredServerEntries())
+                            {
+                                @if (entry.IsDirectory)
+                                {
+                                    <button type="button" class="st-upload-entry" @onclick="() => LoadServerFolderAsync(entry.Path)">
+                                        <MudIcon Icon="@Icons.Material.Filled.Folder" Size="Size.Small" />
+                                        <span class="st-upload-entry-name">@entry.Name</span>
+                                        <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small" Class="st-upload-entry-side" />
+                                    </button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="st-upload-entry @ServerEntryClass(entry)"
+                                            title="@(IsServerFileSelected(entry) ? "Remove from the import" : "Add to the import")"
+                                            @onclick="() => ToggleServerFile(entry)">
+                                        <MudIcon Icon="@(TvUploadFormats.IsSubtitle(entry.Name) ? Icons.Material.Filled.Subtitles : Icons.Material.Filled.Movie)"
+                                                 Size="Size.Small" />
+                                        <span class="st-upload-entry-name">@entry.Name</span>
+                                        <span class="st-upload-entry-meta">@FormatHelper.FormatBytes(entry.SizeBytes)</span>
+                                        <MudIcon Icon="@(IsServerFileSelected(entry) ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.AddCircleOutline)"
+                                                 Size="Size.Small" Class="st-upload-entry-side" />
+                                    </button>
+                                }
+                            }
+                        </div>
+                    }
+
+                    <div class="st-upload-tray">
+                        <span class="st-upload-tray-label">
+                            @(_serverSelection.Count == 0
+                                ? "Select files to import. Files stay in place until the import finishes."
+                                : $"{_serverSelection.Count} file{(_serverSelection.Count == 1 ? "" : "s")} selected")
+                        </span>
+                        @if (_serverSelection.Count > 0)
+                        {
+                            <MudButton Variant="Variant.Text" Color="Color.Default" Size="Size.Small"
+                                       OnClick="ClearServerSelection">
+                                <span class="st-btn-label">Clear</span>
+                            </MudButton>
+                        }
+                        <MudButton OnClick="ImportServerSelectionAsync" Variant="Variant.Filled" Color="Color.Primary"
+                                   Class="st-btn-gradient" Disabled="@(_serverSelection.Count == 0)"
+                                   StartIcon="@Icons.Material.Filled.Input">
+                            <span class="st-btn-label">Import Selected</span>
+                        </MudButton>
+                    </div>
+                </div>
+            }
 
             @if (_pendingNames.Count > 0 && _stage is UploadStage.Uploading)
             {
@@ -221,6 +339,12 @@
                                Label="Copy subtitles beside the imported video" Class="mt-2" />
                 }
 
+                @if (_source is ImportSource.Server)
+                {
+                    <MudSwitch T="bool" @bind-Value="_deleteServerFiles" Color="Color.Warning"
+                               Label="Delete the server copy from downloads after importing" Class="mt-2" />
+                }
+
                 @if (NeedsReplaceSwitch)
                 {
                     <MudSwitch T="bool" @bind-Value="_replaceExisting" Color="Color.Warning"
@@ -230,7 +354,7 @@
                 <div style="display:flex;justify-content:flex-end;margin-top:var(--st-space-md);">
                     <MudButton OnClick="ImportAsync" Variant="Variant.Filled" Color="Color.Primary"
                                Class="st-btn-gradient" Disabled="@(_selectedMatch is null || !HasVideo)"
-                               StartIcon="@Icons.Material.Filled.CloudUpload">
+                               StartIcon="@Icons.Material.Filled.Input">
                         <span class="st-btn-label">Import</span>
                     </MudButton>
                 </div>
@@ -286,6 +410,7 @@
     enum UploadStage
     {
         Select,
+        Browsing,
         Uploading,
         Analyzing,
         Confirm,
@@ -294,10 +419,19 @@
         Error
     }
 
+    /// <summary>Where the files in this batch come from; drives which flow the dialog runs.</summary>
+    enum ImportSource
+    {
+        Device,
+        Server
+    }
+
     sealed record UploadName(string Name, long Size);
     sealed record TvEpisodeOption(int Id, int SeasonNumber, int EpisodeNumber, string Label);
+    sealed record ServerCrumb(string Label, string Path, bool Current);
 
     UploadStage _stage = UploadStage.Select;
+    ImportSource _source = ImportSource.Device;
     ElementReference _fileInput;
     DotNetObjectReference<TvUploadDialog>? _dotNetRef;
     string _batchId = Guid.NewGuid().ToString("N");
@@ -321,14 +455,24 @@
     long _uploadedBytes;
     long _uploadTotalBytes;
 
+    // Server-download browsing state. Selections survive folder navigation so one import can
+    // gather files from several folders.
+    string _serverPath = "";
+    List<TvServerEntry> _serverEntries = [];
+    readonly Dictionary<string, TvServerEntry> _serverSelection = new();
+    string _serverFilter = "";
+    bool _serverLoading;
+    string? _serverError;
+    bool _deleteServerFiles;
+
     bool HasVideo => _analysis?.Files.Any(file => file.IsVideo) == true;
     bool NeedsReplaceSwitch => HasExistingFile || _selectedMatch?.InLibrary == true;
 
     string TitleText => MediaType switch
     {
-        "movie" => "Upload Movie",
-        "tv" => "Upload Episodes",
-        _ => "Upload Local Media"
+        "movie" => "Import Movie",
+        "tv" => "Import Episodes",
+        _ => "Import Media"
     };
 
     string ProgressLabel => _stage switch
@@ -367,12 +511,8 @@
         return MediaType == "tv" ? "series" : "movie";
     }
 
-    async Task OnFileInputChanged(ChangeEventArgs args)
+    void ResetBatchState()
     {
-        if (!IsAdmin)
-            return;
-
-        _error = null;
         _batchId = Guid.NewGuid().ToString("N");
         _results = [];
         _analysis = null;
@@ -380,11 +520,23 @@
         _episodeChoices = [];
         _episodeSelection.Clear();
         _mappings.Clear();
-        _stage = UploadStage.Uploading;
+        _manualResults = [];
+        _manualSearchVisible = false;
         _uploadedBytes = 0;
         _uploadTotalBytes = 0;
         _uploadIndex = 0;
         _uploadCount = 0;
+    }
+
+    async Task OnFileInputChanged(ChangeEventArgs args)
+    {
+        if (!IsAdmin)
+            return;
+
+        ResetBatchState();
+        _source = ImportSource.Device;
+        _error = null;
+        _stage = UploadStage.Uploading;
         StateHasChanged();
 
         try
@@ -408,26 +560,147 @@
             if (uploads.Count == 0)
                 throw new TvUploadException("No files were uploaded.");
 
-            _stage = UploadStage.Analyzing;
+            await AnalyzeBatchAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _summary = ex.Message;
+            _stage = UploadStage.Error;
+            await UploadStore.CancelBatchAsync(_batchId);
             StateHasChanged();
+        }
+    }
 
-            TvImportContext context = new(
-                AutoDetect,
-                MediaType,
-                TmdbId,
-                TvdbId,
-                LibraryId,
-                SeasonNumber,
-                EpisodeNumber,
-                Title,
-                Year,
-                PosterUrl);
+    async Task AnalyzeBatchAsync()
+    {
+        _stage = UploadStage.Analyzing;
+        StateHasChanged();
 
-            _analysis = await ImportService.AnalyzeAsync(_batchId, context);
-            _selectedMatch = _analysis.Match;
-            _stage = UploadStage.Confirm;
-            await LoadEpisodeChoicesAsync();
+        TvImportContext context = new(
+            AutoDetect,
+            MediaType,
+            TmdbId,
+            TvdbId,
+            LibraryId,
+            SeasonNumber,
+            EpisodeNumber,
+            Title,
+            Year,
+            PosterUrl);
+
+        _analysis = await ImportService.AnalyzeAsync(_batchId, context);
+        _selectedMatch = _analysis.Match;
+        _stage = UploadStage.Confirm;
+        await LoadEpisodeChoicesAsync();
+        StateHasChanged();
+    }
+
+    //  Server-download source
+
+    async Task OpenServerBrowserAsync()
+    {
+        if (!IsAdmin)
+            return;
+
+        _source = ImportSource.Server;
+        _error = null;
+        _serverFilter = "";
+        _serverSelection.Clear();
+        _stage = UploadStage.Browsing;
+        await LoadServerFolderAsync("");
+    }
+
+    void BackToSources()
+    {
+        _serverSelection.Clear();
+        _serverError = null;
+        _stage = UploadStage.Select;
+        StateHasChanged();
+    }
+
+    async Task LoadServerFolderAsync(string relativePath)
+    {
+        _serverLoading = true;
+        _serverError = null;
+        StateHasChanged();
+
+        try
+        {
+            TvServerFolder folder = await ServerFiles.ListAsync(relativePath);
+            _serverPath = folder.Path;
+            _serverEntries = [.. folder.Entries];
+        }
+        catch (Exception ex)
+        {
+            _serverError = ex.Message;
+        }
+        finally
+        {
+            _serverLoading = false;
             StateHasChanged();
+        }
+    }
+
+    List<ServerCrumb> ServerCrumbs()
+    {
+        List<ServerCrumb> crumbs = [new("downloads", "", false)];
+        string accumulated = "";
+        foreach (string segment in _serverPath.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            accumulated = accumulated.Length == 0 ? segment : $"{accumulated}/{segment}";
+            crumbs.Add(new ServerCrumb(segment, accumulated, false));
+        }
+
+        // The last crumb is the folder on screen; earlier crumbs are clickable.
+        if (crumbs.Count > 1)
+            crumbs[^1] = crumbs[^1] with { Current = true };
+
+        return crumbs;
+    }
+
+    List<TvServerEntry> FilteredServerEntries()
+    {
+        string filter = _serverFilter.Trim();
+        return filter.Length == 0
+            ? _serverEntries
+            : [.. _serverEntries.Where(entry => entry.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))];
+    }
+
+    bool IsServerFileSelected(TvServerEntry entry) => _serverSelection.ContainsKey(entry.Path);
+
+    string ServerEntryClass(TvServerEntry entry) =>
+        IsServerFileSelected(entry) ? "st-upload-entry--selected" : "";
+
+    void ToggleServerFile(TvServerEntry entry)
+    {
+        if (!_serverSelection.Remove(entry.Path))
+            _serverSelection[entry.Path] = entry;
+    }
+
+    void ClearServerSelection() => _serverSelection.Clear();
+
+    async Task ImportServerSelectionAsync()
+    {
+        if (!IsAdmin || _serverSelection.Count == 0)
+            return;
+
+        ResetBatchState();
+        _source = ImportSource.Server;
+        _pendingNames = [];
+        _error = null;
+        _stage = UploadStage.Analyzing;
+        StateHasChanged();
+
+        try
+        {
+            await UploadStore.RegisterServerFilesAsync(
+                _batchId,
+                [.. _serverSelection.Keys],
+                KindForContext(),
+                MediaType == "auto" ? "" : MediaType);
+
+            await AnalyzeBatchAsync();
         }
         catch (Exception ex)
         {
@@ -637,6 +910,7 @@
             MonitoredSeasons = [.. Seasons],
             ReplaceExisting = _replaceExisting,
             ImportSubtitles = _importSubtitles,
+            DeleteServerFiles = _source is ImportSource.Server && _deleteServerFiles,
             Mappings = [.. _mappings.Values]
         };
 
@@ -670,7 +944,7 @@
             return;
         }
 
-        if (_stage is UploadStage.Confirm or UploadStage.Error or UploadStage.Select)
+        if (_stage is UploadStage.Confirm or UploadStage.Error or UploadStage.Select or UploadStage.Browsing)
             await UploadStore.CancelBatchAsync(_batchId);
 
         MudDialog.Cancel();
@@ -693,7 +967,7 @@
 
     public async ValueTask DisposeAsync()
     {
-        if (_stage is UploadStage.Select or UploadStage.Uploading or UploadStage.Analyzing or UploadStage.Confirm or UploadStage.Error)
+        if (_stage is not (UploadStage.Done or UploadStage.Importing))
         {
             try
             {

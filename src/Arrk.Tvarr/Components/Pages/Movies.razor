@@ -18,9 +18,9 @@
         @if (_isAdmin)
         {
             <MudButton OnClick="OpenUpload" Variant="Variant.Outlined" Color="Color.Default"
-                       StartIcon="@Icons.Material.Filled.CloudUpload" title="Upload a movie from this computer"
-                       AriaLabel="Upload a movie from this computer">
-                <span class="st-btn-label">Upload Movie</span>
+                       StartIcon="@Icons.Material.Filled.Input" title="Import a movie from your device or the server's downloads"
+                       AriaLabel="Import a movie from your device or the server's downloads">
+                <span class="st-btn-label">Import Movie</span>
             </MudButton>
         }
         <MudButton Href="/discover/movies" Variant="Variant.Filled" Color="Color.Primary" Class="st-btn-gradient"
@@ -413,7 +413,7 @@ else
             CloseOnEscapeKey = true
         };
 
-        IDialogReference dialog = await DialogService.ShowAsync<TvUploadDialog>("Upload Movie", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<TvUploadDialog>("Import Movie", parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {

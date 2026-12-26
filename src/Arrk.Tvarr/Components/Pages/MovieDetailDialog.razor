@@ -195,9 +195,9 @@
             else if (IsAdmin)
             {
                 <MudButton OnClick="UploadMovie" Variant="Variant.Outlined" Color="Color.Default" Disabled="@_loading"
-                           StartIcon="@Icons.Material.Filled.CloudUpload" title="Upload a local file"
-                           AriaLabel="Upload a local file">
-                    <span class="st-btn-label">Upload</span>
+                           StartIcon="@Icons.Material.Filled.Input" title="Import a file"
+                           AriaLabel="Import a file">
+                    <span class="st-btn-label">Import</span>
                 </MudButton>
             }
             <WatchlistButton ProviderKey="@WatchActivityServices.Tv" Domain="@TvMediaDomains.Movie"
@@ -449,7 +449,7 @@
             CloseOnEscapeKey = true
         };
 
-        IDialogReference dialog = await DialogService.ShowAsync<TvUploadDialog>($"Upload {_movie.Title}", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<TvUploadDialog>($"Import {_movie.Title}", parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {

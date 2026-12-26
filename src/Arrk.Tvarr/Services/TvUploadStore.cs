@@ -12,11 +12,12 @@ namespace Arrk.Tvarr.Services;
 public sealed class TvUploadException(string message) : Exception(message);
 
 /// <summary>
-/// Owns the staging area and the durable upload rows. Files are streamed straight from the HTTP
-/// request into <c>&lt;downloads&gt;/stackarr-uploads/&lt;batch&gt;/</c>, which both arr containers
-/// already mount at <c>/downloads</c>, so no extra bind mount is needed. The arr imports with
-/// <c>copy</c> mode because its downloads mount is read-only; Arrk removes the staged copy
-/// afterwards.
+/// Owns the staging area and the durable import rows. Device uploads are streamed straight from
+/// the HTTP request into <c>&lt;downloads&gt;/stackarr-uploads/&lt;batch&gt;/</c>, which both arr containers
+/// already mount at <c>/downloads</c>, so no extra bind mount is needed. Server imports reference
+/// files where they already lie inside <c>$downloads</c>, so nothing is copied up front. The arr
+/// imports with <c>copy</c> mode; Arrk removes its own staged copies afterwards and only touches a
+/// server file when the user explicitly asked for it to be deleted.
 /// </summary>
 public sealed class TvUploadStore(
     IDbContextFactory<ArrkDbContext> dbContextFactory,
@@ -120,6 +121,7 @@ public sealed class TvUploadStore(
             ContainerPath = $"{GetContainerFolder(batchId)}/{Path.GetFileName(finalPath)}",
             SizeBytes = written,
             Status = TvUploadStatus.Staged,
+            Source = TvImportSource.Device,
             Kind = string.IsNullOrWhiteSpace(kind) ? "auto" : kind,
             MediaType = mediaType ?? "",
             CreatedAt = DateTime.UtcNow,
@@ -135,6 +137,97 @@ public sealed class TvUploadStore(
             record.FileName, record.SizeBytes, batchId);
 
         return record;
+    }
+
+    /// <summary>
+    /// Registers files the user picked from the server's downloads drive into a batch. The files
+    /// stay where they are — the arrs already mount the same drive — so registration only records
+    /// the paths. Nothing is written, and the batch is only validated and saved as a whole: one
+    /// bad path leaves no partial rows behind.
+    /// </summary>
+    public async Task<List<TvUploadRecord>> RegisterServerFilesAsync(
+        string batchId,
+        IReadOnlyList<string> relativePaths,
+        string kind,
+        string mediaType,
+        CancellationToken ct = default)
+    {
+        EnsureBatchId(batchId);
+        if (relativePaths.Count == 0)
+            throw new TvUploadException("Choose at least one file to import.");
+
+        string root = new VolumePathResolver(config.CurrentValue.Storage)
+            .ResolveToLocalPath(RelativeVolumes.Downloads);
+
+        List<TvUploadRecord> known = await GetBatchAsync(batchId, ct);
+        HashSet<string> claimed = new(
+            known.Select(record => record.StoredPath),
+            StringComparer.Ordinal);
+
+        List<TvUploadRecord> records = [];
+        foreach (string relativePath in relativePaths)
+        {
+            string fullPath = TvServerFileService.ResolveWithinRoot(root, relativePath);
+            string fileName = Path.GetFileName(fullPath);
+
+            if (!TvUploadFormats.IsSupported(fileName))
+            {
+                throw new TvUploadException(
+                    $"\"{fileName}\" is not a supported media file. Import one of: {TvUploadFormats.SupportedLabel}.");
+            }
+
+            if (!File.Exists(fullPath))
+                throw new TvUploadException($"\"{relativePath}\" is not in the downloads drive (or it no longer exists).");
+
+            if (TvServerFileService.RelativePath(root, fullPath)
+                .StartsWith(StagingFolderName + "/", StringComparison.Ordinal))
+            {
+                throw new TvUploadException(
+                    "Files from the staging area cannot be imported as server files. Upload them again instead.");
+            }
+
+            if (!claimed.Add(fullPath))
+                continue;
+
+            long size;
+            try
+            {
+                FileInfo info = new(fullPath);
+                size = info.Length;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new TvUploadException($"Arrk could not read \"{relativePath}\". The file may be locked or unreadable.");
+            }
+
+            records.Add(new TvUploadRecord
+            {
+                BatchId = batchId,
+                FileName = fileName,
+                StoredPath = fullPath,
+                ContainerPath = TvServerFileService.ToContainerPath(root, fullPath),
+                SizeBytes = size,
+                Status = TvUploadStatus.Staged,
+                Source = TvImportSource.Server,
+                Kind = string.IsNullOrWhiteSpace(kind) ? "auto" : kind,
+                MediaType = mediaType ?? "",
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
+            });
+        }
+
+        if (records.Count == 0)
+            throw new TvUploadException("Those files are already in this import batch.");
+
+        await using ArrkDbContext db = await dbContextFactory.CreateDbContextAsync(ct);
+        db.Set<TvUploadRecord>().AddRange(records);
+        await db.SaveChangesAsync(ct);
+
+        logger.LogInformation(
+            "Registered {Count} server file(s) from the downloads drive in batch {Batch}",
+            records.Count, batchId);
+
+        return records;
     }
 
     public async Task<List<TvUploadRecord>> GetBatchAsync(string batchId, CancellationToken ct = default)
@@ -156,13 +249,17 @@ public sealed class TvUploadStore(
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Removes the staged files and the rows for a batch the user cancelled.</summary>
+    /// <summary>
+    /// Removes the batch the user cancelled. Staged device copies are deleted; server files stay
+    /// exactly where they were — cancelling an import must never destroy a user's download.
+    /// </summary>
     public async Task CancelBatchAsync(string batchId, CancellationToken ct = default)
     {
         List<TvUploadRecord> records = await GetBatchAsync(batchId, ct);
         foreach (TvUploadRecord record in records)
         {
-            TryDelete(record.StoredPath);
+            if (record.Source != TvImportSource.Server)
+                TryDelete(record.StoredPath);
             record.Status = TvUploadStatus.Removed;
             record.UpdatedAt = DateTime.UtcNow;
         }
@@ -177,7 +274,11 @@ public sealed class TvUploadStore(
         TryDeleteFolder(GetLocalFolder(batchId));
     }
 
-    /// <summary>Removes staging folders and rows older than the configured retention window.</summary>
+    /// <summary>
+    /// Removes staging folders and rows older than the configured retention window. Server
+    /// references simply expire — their files belong to the downloads drive, not to Arrk, so the
+    /// sweep never deletes them.
+    /// </summary>
     public async Task CleanupExpiredAsync(CancellationToken ct = default)
     {
         int retentionHours = Math.Max(1, tvConfig.CurrentValue.Uploads.RetentionHours);
@@ -192,7 +293,8 @@ public sealed class TvUploadStore(
 
         foreach (TvUploadRecord record in expired)
         {
-            TryDelete(record.StoredPath);
+            if (record.Source != TvImportSource.Server)
+                TryDelete(record.StoredPath);
             record.Status = TvUploadStatus.Removed;
             record.UpdatedAt = DateTime.UtcNow;
         }
@@ -201,7 +303,7 @@ public sealed class TvUploadStore(
         {
             db.Set<TvUploadRecord>().UpdateRange(expired);
             await db.SaveChangesAsync(ct);
-            logger.LogInformation("Removed {Count} expired local-upload files", expired.Count);
+            logger.LogInformation("Removed {Count} expired local-import files", expired.Count);
         }
 
         string stagingRoot = Path.Combine(
@@ -232,12 +334,20 @@ public sealed class TvUploadStore(
         }
     }
 
-    /// <summary>Removes the staged copies after a successful arr import.</summary>
-    public void RemoveImportedFiles(IEnumerable<TvUploadRecord> records)
+    /// <summary>
+    /// Closes out a successful import. Staged device copies are always removed. A server file is
+    /// only deleted when the user turned on "delete the server copy"; by default it stays so a
+    /// torrent can keep seeding and expire on its own.
+    /// </summary>
+    public void RemoveImportedFiles(IEnumerable<TvUploadRecord> records, bool deleteServerFiles)
     {
         List<TvUploadRecord> list = [.. records];
         foreach (TvUploadRecord record in list)
+        {
+            if (record.Source == TvImportSource.Server && !deleteServerFiles)
+                continue;
             TryDelete(record.StoredPath);
+        }
 
         foreach (IGrouping<string, TvUploadRecord> batch in list.GroupBy(record => record.BatchId))
         {

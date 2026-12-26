@@ -107,6 +107,7 @@ public static class TvUploadEndpoints
         fileName = record.FileName,
         sizeBytes = record.SizeBytes,
         status = record.Status,
+        source = record.Source,
         error = record.Error,
         kind = record.Kind,
         mediaType = record.MediaType
